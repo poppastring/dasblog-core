@@ -222,6 +222,50 @@ namespace DasBlog.Web.Controllers
 			return NotFound();
 		}
 
+		[HttpPost("admin/post/preview")]
+		[ValidateAntiForgeryToken]
+		[NoIndex]
+		[ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+		public async Task<IActionResult> PreviewPost(PostViewModel post)
+		{
+			if (!Guid.TryParse(post.EntryId, out var postId))
+			{
+				return NotFound();
+			}
+
+			var entry = blogManager.GetEntryForEdit(postId.ToString());
+			if (entry == null)
+			{
+				return NotFound();
+			}
+
+			var preview = mapper.Map<PostViewModel>(entry);
+			preview.Title = post.Title;
+			preview.Content = post.Content ?? string.Empty;
+			preview.Description = post.Description;
+			preview.CreatedDateTime = post.CreatedDateTime;
+			preview.AllowComments = post.AllowComments;
+			preview.IsPublic = post.IsPublic;
+			preview.Syndicated = post.Syndicated;
+			preview.Language = post.Language;
+			preview.Categories = post.AllCategories.Where(category => category.Checked).ToList();
+			preview.HeroImageUrl = post.HeroImageUrl;
+			preview.HeroImageAlt = post.HeroImageAlt;
+			var heroImage = preview.Content.FindHeroImage();
+			preview.ImageUrl = string.IsNullOrWhiteSpace(post.HeroImageUrl) ? heroImage.url : post.HeroImageUrl.Trim();
+			preview.ImageAlt = string.IsNullOrWhiteSpace(post.HeroImageUrl) ? heroImage.alt : post.HeroImageAlt;
+			preview.VideoUrl = preview.Content.FindFirstYouTubeVideo();
+			preview.Comments = null;
+
+			preview.Content = await embeddingHandler.InjectCategoryLinksAsync(preview.Content);
+			preview.Content = await embeddingHandler.InjectDynamicEmbeddingsAsync(preview.Content);
+			preview.Content = await embeddingHandler.InjectIconsForBareLinksAsync(preview.Content);
+
+			var result = SinglePostView(new ListPostsViewModel { Posts = new List<PostViewModel> { preview } });
+			result.ViewName = "PreviewPost";
+			return result;
+		}
+
 		[HttpPost("admin/post/edit")]
 		[ValidateAntiForgeryToken]
 		public IActionResult EditPost(PostViewModel post, string submit)

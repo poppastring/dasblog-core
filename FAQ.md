@@ -57,6 +57,10 @@ A: Yes. Open **Admin > Authors**, edit the author account, then use **Manage app
 A: DasBlog uses Jodit 4.19.10 for both post and static-page editing. The editor is loaded from the pinned jsDelivr release; allow `https://cdn.jsdelivr.net` in `script-src`, `style-src`, and `font-src` if you enforce a stricter CSP outside DasBlog. Editor selection and TinyMCE API-key settings have been removed. Older `EntryEditControl` and `TinyMCEApiKey` values in `site.config` are ignored, so no manual configuration migration is needed. Image uploads, the image browser, and saving static-page content continue to use DasBlog's existing endpoints.
 
 
+#### Q: Can I preview edits before saving a post?
+A: While editing an existing post, select **Preview changes** to open the current unsaved content in the active theme in a new tab. Return to the editor to continue editing or save. The preview does not save or publish the post; links and sharing controls refer to the saved post, and comments are not shown. Embedded external content may contact its providers.
+
+
 #### Q: How do I modify an existing theme safely?
 A: Copy the theme under a new name and keep the active production theme unchanged while you work. The [theme design guide](https://github.com/poppastring/dasblog-core/wiki/4.-Designing-a-theme) covers greenfield creation and brownfield modification.
 

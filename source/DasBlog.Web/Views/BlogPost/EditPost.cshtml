@@ -21,7 +21,7 @@
 <!-- Success Alert using reusable partial -->
 <partial name="_SuccessAlertPartial" view-data="ViewData" />
 
-<form action="@Url.Content("~/admin/post/edit")" method="post" enctype="multipart/form-data" id="EditPostForm">
+<form action="@Url.Content("~/admin/post/edit")" method="post" enctype="multipart/form-data" id="EditPostForm" rel="noopener">
     @Html.AntiForgeryToken()
 
     <partial name="BlogPostFields" model="Model" />
@@ -32,6 +32,9 @@
         </a>
         <div class="dbc-admin-actions-buttons d-flex gap-2 ms-auto">
             <a class="btn btn-outline-secondary" asp-controller="Home" asp-action="Index">Cancel</a>
+            <button type="submit" class="btn btn-outline-primary" formaction="@Url.Content("~/admin/post/preview")" formtarget="_blank" formnovalidate id="previewPostButton">
+                <i class="fa-solid fa-eye me-2" aria-hidden="true"></i>Preview changes
+            </button>
             <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#confirmSaveModal">
                 <i class="fa-solid fa-floppy-disk me-2" aria-hidden="true"></i>Save changes
             </button>
@@ -56,4 +59,11 @@
     <partial name="_ValidationScriptsPartial" />
 
     <script src="~/js/dasblog-ui.js"></script>
+    <script>
+        document.getElementById('previewPostButton').addEventListener('click', function () {
+            if (window.dasBlogEditor) {
+                document.getElementById('mytextarea').value = window.dasBlogEditor.value;
+            }
+        });
+    </script>
 }

@@ -1,5 +1,7 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Threading.Tasks;
 using AutoMapper;
 using DasBlog.Managers.Interfaces;
 using DasBlog.Services;
@@ -92,6 +94,70 @@ namespace DasBlog.Tests.UnitTests.Controllers
 		}
 
 		[Fact]
+		public async Task PreviewPost_UnsavedChanges_RendersThemedPreviewWithoutSaving()
+		{
+			var id = Guid.NewGuid();
+			var entry = new Entry { EntryId = id.ToString(), Title = "Saved title" };
+			var manager = new Mock<IBlogManager>();
+			manager.Setup(x => x.GetEntryForEdit(id.ToString())).Returns(entry);
+			var mapper = new Mock<IMapper>();
+			mapper.Setup(x => x.Map<PostViewModel>(entry)).Returns(new PostViewModel
+			{
+				EntryId = id.ToString(),
+				Title = entry.Title,
+				Author = "author",
+				PermaLink = "saved-post"
+			});
+			var embedding = new Mock<IExternalEmbeddingHandler>();
+			embedding.Setup(x => x.InjectCategoryLinksAsync(It.IsAny<string>())).ReturnsAsync((string content) => content + " category");
+			embedding.Setup(x => x.InjectDynamicEmbeddingsAsync(It.IsAny<string>())).ReturnsAsync((string content) => content + " embedding");
+			embedding.Setup(x => x.InjectIconsForBareLinksAsync(It.IsAny<string>())).ReturnsAsync((string content) => content + " icon");
+			var controller = CreateController(manager.Object, postMapper: mapper.Object, embeddingHandler: embedding.Object);
+			var submitted = new PostViewModel
+			{
+				EntryId = id.ToString(),
+				Title = "Unsaved title",
+				Content = "<p>Unsaved content</p>",
+				Description = "Unsaved description",
+				HeroImageUrl = "/new-image.png",
+				HeroImageAlt = "New image",
+				AllCategories = new List<CategoryViewModel>
+				{
+					new CategoryViewModel { Category = "Selected", Checked = true },
+					new CategoryViewModel { Category = "Unselected", Checked = false }
+				}
+			};
+
+			var result = Assert.IsType<ViewResult>(await controller.PreviewPost(submitted));
+			var preview = Assert.Single(Assert.IsType<ListPostsViewModel>(result.Model).Posts);
+
+			Assert.Equal("PreviewPost", result.ViewName);
+			Assert.Equal("Unsaved title", preview.Title);
+			Assert.Equal("<p>Unsaved content</p> category embedding icon", preview.Content);
+			Assert.Equal("Unsaved description", preview.Description);
+			Assert.Equal("/new-image.png", preview.ImageUrl);
+			Assert.Equal("New image", preview.ImageAlt);
+			Assert.Equal("Selected", Assert.Single(preview.Categories).Category);
+			Assert.Equal("saved-post", preview.PermaLink);
+			Assert.Null(preview.Comments);
+			manager.Verify(x => x.UpdateEntry(It.IsAny<Entry>()), Times.Never);
+		}
+
+		[Theory]
+		[InlineData("not-a-guid")]
+		[InlineData("f59c153f-26be-4c28-a7de-2f4b121a8721")]
+		public async Task PreviewPost_InvalidOrMissingPost_ReturnsNotFound(string id)
+		{
+			var manager = new Mock<IBlogManager>();
+			var controller = CreateController(manager.Object);
+
+			var result = await controller.PreviewPost(new PostViewModel { EntryId = id });
+
+			Assert.IsType<NotFoundResult>(result);
+			manager.Verify(x => x.UpdateEntry(It.IsAny<Entry>()), Times.Never);
+		}
+
+		[Fact]
 		public void UploadImage_Subfolder_SavesFileInSelectedDirectory()
 		{
 			var binaryManager = new Mock<IFileSystemBinaryManager>();
@@ -152,7 +218,9 @@ namespace DasBlog.Tests.UnitTests.Controllers
 		private static BlogPostController CreateController(
 			IBlogManager blogManager,
 			IFileSystemBinaryManager binaryManager = null,
-			IDasBlogPathResolver pathResolver = null)
+			IDasBlogPathResolver pathResolver = null,
+			IMapper postMapper = null,
+			IExternalEmbeddingHandler embeddingHandler = null)
 		{
 			var settings = new Mock<IDasBlogSettings>();
 			var siteConfig = new Mock<ISiteConfig>();
@@ -189,13 +257,13 @@ namespace DasBlog.Tests.UnitTests.Controllers
 				Mock.Of<ISearchManager>(),
 				new HttpContextAccessor { HttpContext = new DefaultHttpContext() },
 				settings.Object,
-				mapper.Object,
+				postMapper ?? mapper.Object,
 				Mock.Of<ICategoryManager>(),
 				binaryManager ?? Mock.Of<IFileSystemBinaryManager>(),
 				Mock.Of<ILogger<BlogPostController>>(),
 				Mock.Of<IBlogPostViewModelCreator>(),
 				new MemoryCache(new MemoryCacheOptions()),
-				Mock.Of<IExternalEmbeddingHandler>(),
+				embeddingHandler ?? Mock.Of<IExternalEmbeddingHandler>(),
 				pathResolver ?? defaultPathResolver.Object);
 		}
 	}
