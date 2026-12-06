@@ -7,7 +7,7 @@
     <PackageVersion Include="coverlet.collector" Version="6.0.2" />
     <PackageVersion Include="xunit" Version="2.9.2" />
     <PackageVersion Include="xunit.runner.visualstudio" Version="2.8.2" />
-    <PackageVersion Include="AutoMapper" Version="15.1.3" />
+    <PackageVersion Include="AutoMapper" Version="15.1.4" />
     <PackageVersion Include="ConsoleTables" Version="2.6.2" />
     <PackageVersion Include="Coravel" Version="6.0.0" />
     <PackageVersion Include="Kveer.XmlRPC" Version="1.3.1" />
@@ -40,6 +40,5 @@
     <PackageVersion Include="Quartz.AspNetCore" Version="3.13.1" />
     <PackageVersion Include="Microsoft.Playwright" Version="1.48.0" />
     <PackageVersion Include="Xunit.SkippableFact" Version="1.4.13" />
-
-    </ItemGroup>
+  </ItemGroup>
 </Project>
