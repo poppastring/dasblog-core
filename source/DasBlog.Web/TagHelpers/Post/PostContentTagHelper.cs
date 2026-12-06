@@ -16,7 +16,8 @@ namespace DasBlog.Web.TagHelpers.Post
 
 		public override void Process(TagHelperContext context, TagHelperOutput output)
 		{
-			var content = HttpUtility.HtmlDecode(Post.Content);
+			var postText = string.IsNullOrWhiteSpace(Post.Description) ? Post.Content : Post.Description;
+			var content = HttpUtility.HtmlDecode(postText);
 
 			output.TagName = "div";
 			output.TagMode = TagMode.StartTagAndEndTag;
