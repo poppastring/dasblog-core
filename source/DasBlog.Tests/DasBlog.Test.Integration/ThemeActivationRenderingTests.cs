@@ -1,9 +1,11 @@
 ﻿using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
+using System.Security.Claims;
 using System.Threading.Tasks;
 using System.Xml.Linq;
 using DasBlog.Services;
@@ -13,6 +15,7 @@ using DasBlog.Services.Site;
 using DasBlog.Web;
 using DasBlog.Web.Controllers;
 using Microsoft.ApplicationInsights.Extensibility;
+using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
@@ -98,6 +101,20 @@ namespace DasBlog.Test.Integration
 						app.UseDasBlogSecurityHeaders(configuration);
 						app.UseRouting();
 						app.UseAuthentication();
+						app.Use(async (context, next) =>
+						{
+							if (context.Request.Path == "/preview-test-token" || context.Request.Path == "/admin/post/preview")
+							{
+								context.User = new ClaimsPrincipal(new ClaimsIdentity(new[] { new Claim(ClaimTypes.Name, "test") }, "test"));
+							}
+							if (context.Request.Path == "/preview-test-token")
+							{
+								var token = context.RequestServices.GetRequiredService<IAntiforgery>().GetAndStoreTokens(context).RequestToken;
+								await context.Response.WriteAsync(token);
+								return;
+							}
+							await next();
+						});
 						app.UseAuthorization();
 						app.UseHttpContext();
 						app.UseDasBlogEndpoints();
@@ -144,6 +161,14 @@ namespace DasBlog.Test.Integration
 				Assert.Equal("0", monitor.CurrentValue.ValidCommentTags[0].Name);
 				Assert.Same(monitor.CurrentValue, settings.SiteConfiguration);
 				await AssertHome(client, theme, summary, "after XML provider reload");
+				await AssertPreview(client, summary);
+				using var postRedirect = await client.GetAsync("/post/" + PostId);
+				Assert.Equal(HttpStatusCode.Redirect, postRedirect.StatusCode);
+				Assert.Equal("/", postRedirect.Headers.Location.OriginalString);
+				settings.SiteConfiguration.PostPinnedToHomePage = Guid.NewGuid().ToString();
+				using var unpinnedPost = await client.GetAsync("/post/" + PostId);
+				Assert.Equal(HttpStatusCode.OK, unpinnedPost.StatusCode);
+				await AssertPreview(client, false);
 				output.WriteLine($"PASS: {initialTheme} -> {theme}, summary={summary}; baseline/immediate/reloaded home=200; persisted theme and rebound options verified.");
 			}
 			finally
@@ -151,6 +176,30 @@ namespace DasBlog.Test.Integration
 				// Only this test's unique temporary root is ever deleted.
 				Directory.Delete(temporaryRoot, recursive: true);
 			}
+		}
+
+		private static async Task AssertPreview(HttpClient client, bool summary)
+		{
+			using var tokenResponse = await client.GetAsync("/preview-test-token");
+			var token = await tokenResponse.Content.ReadAsStringAsync();
+			using var request = new HttpRequestMessage(HttpMethod.Post, "/admin/post/preview");
+			request.Headers.Add("Cookie", tokenResponse.Headers.GetValues("Set-Cookie").First().Split(';')[0]);
+			request.Content = new FormUrlEncodedContent(new Dictionary<string, string>
+			{
+				["__RequestVerificationToken"] = token,
+				["EntryId"] = PostId,
+				["Title"] = "Unsaved preview title",
+				["Content"] = "<p>UNSAVED " + string.Join(" ", Enumerable.Repeat("preview", 120)) + " UNSAVED_FULL_MARKER</p>",
+				["AllowComments"] = "true"
+			});
+			using var response = await client.SendAsync(request);
+			var html = await response.Content.ReadAsStringAsync();
+			Assert.True(response.StatusCode == HttpStatusCode.OK, $"Preview returned {(int)response.StatusCode}: {html}");
+			Assert.Contains("UNSAVED", html);
+			Assert.Contains("Preview - unsaved changes", html);
+			Assert.DoesNotContain("Add a comment", html);
+			if (summary) Assert.DoesNotContain("UNSAVED_FULL_MARKER", html);
+			else Assert.Contains("UNSAVED_FULL_MARKER", html);
 		}
 
 		private async Task AssertHome(HttpClient client, string theme, bool summary, string stage)
@@ -214,6 +263,7 @@ namespace DasBlog.Test.Integration
 			Set("EnableStartPageCaching", "false");
 			Set("PostPinnedToHomePage", PostId);
 			Set("ShowItemSummaryInAggregatedViews", summary ? "true" : "false");
+			Set("EnableComments", "true");
 			Set("EnableDailyReportEmail", "false");
 			Set("SendCommentsByEmail", "false");
 			Set("EnableRewritingHashtagsToCategoryLinks", "false");

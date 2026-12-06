@@ -87,6 +87,11 @@ namespace DasBlog.Web.Controllers
 			var entry = blogManager.GetBlogPost(posttitle, uniquelinkdate);
 			if (entry != null)
 			{
+				if (IsPinnedToHomePage(entry.EntryId))
+				{
+					return RedirectToAction("Index", "Home");
+				}
+
 				var pvm = mapper.Map<PostViewModel>(entry);
 				pvm.Content = embeddingHandler.InjectCategoryLinksAsync(pvm.Content).GetAwaiter().GetResult();
 				pvm.Content = embeddingHandler.InjectDynamicEmbeddingsAsync(pvm.Content).GetAwaiter().GetResult();
@@ -165,6 +170,11 @@ namespace DasBlog.Web.Controllers
 			var entry = blogManager.GetBlogPostByGuid(postid);
 			if (entry != null)
 			{
+				if (IsPinnedToHomePage(entry.EntryId))
+				{
+					return RedirectToAction("Index", "Home");
+				}
+
 				var pvm = mapper.Map<PostViewModel>(entry);
 
 				var lcvm = new ListCommentsViewModel
@@ -261,9 +271,26 @@ namespace DasBlog.Web.Controllers
 			preview.Content = await embeddingHandler.InjectDynamicEmbeddingsAsync(preview.Content);
 			preview.Content = await embeddingHandler.InjectIconsForBareLinksAsync(preview.Content);
 
-			var result = SinglePostView(new ListPostsViewModel { Posts = new List<PostViewModel> { preview } });
+			var model = new ListPostsViewModel { Posts = new List<PostViewModel> { preview } };
+			var isPinned = IsPinnedToHomePage(entry.EntryId);
+			var result = isPinned ? AggregatePostView(model) : SinglePostView(model);
+			if (isPinned)
+			{
+				ViewData[Constants.ShowPageControl] = true;
+				ViewData[Constants.PageNumber] = 0;
+				ViewData[Constants.PostCount] = model.Posts.Count;
+				ViewData[Constants.EnableProgressiveFrontPageLoading] = dasBlogSettings.SiteConfiguration.EnableProgressiveFrontPageLoading;
+			}
+			ViewData["PreviewTemplate"] = result.ViewName;
 			result.ViewName = "PreviewPost";
 			return result;
+		}
+
+		private bool IsPinnedToHomePage(string entryId)
+		{
+			return Guid.TryParse(entryId, out var postId)
+				&& Guid.TryParse(dasBlogSettings.SiteConfiguration.PostPinnedToHomePage, out var pinnedId)
+				&& postId == pinnedId;
 		}
 
 		[HttpPost("admin/post/edit")]

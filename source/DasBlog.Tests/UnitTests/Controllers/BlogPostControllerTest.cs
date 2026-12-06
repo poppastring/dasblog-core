@@ -112,7 +112,8 @@ namespace DasBlog.Tests.UnitTests.Controllers
 			embedding.Setup(x => x.InjectCategoryLinksAsync(It.IsAny<string>())).ReturnsAsync((string content) => content + " category");
 			embedding.Setup(x => x.InjectDynamicEmbeddingsAsync(It.IsAny<string>())).ReturnsAsync((string content) => content + " embedding");
 			embedding.Setup(x => x.InjectIconsForBareLinksAsync(It.IsAny<string>())).ReturnsAsync((string content) => content + " icon");
-			var controller = CreateController(manager.Object, postMapper: mapper.Object, embeddingHandler: embedding.Object);
+			var controller = CreateController(manager.Object, postMapper: mapper.Object, embeddingHandler: embedding.Object,
+				pinnedPostId: Guid.NewGuid().ToString(), summary: true);
 			var submitted = new PostViewModel
 			{
 				EntryId = id.ToString(),
@@ -132,6 +133,7 @@ namespace DasBlog.Tests.UnitTests.Controllers
 			var preview = Assert.Single(Assert.IsType<ListPostsViewModel>(result.Model).Posts);
 
 			Assert.Equal("PreviewPost", result.ViewName);
+			Assert.Equal("_BlogPage", result.ViewData["PreviewTemplate"]);
 			Assert.Equal("Unsaved title", preview.Title);
 			Assert.Equal("<p>Unsaved content</p> category embedding icon", preview.Content);
 			Assert.Equal("Unsaved description", preview.Description);
@@ -141,6 +143,56 @@ namespace DasBlog.Tests.UnitTests.Controllers
 			Assert.Equal("saved-post", preview.PermaLink);
 			Assert.Null(preview.Comments);
 			manager.Verify(x => x.UpdateEntry(It.IsAny<Entry>()), Times.Never);
+		}
+
+		[Theory]
+		[InlineData(false, "_BlogPage")]
+		[InlineData(true, "_BlogPageSummary")]
+		public async Task PreviewPost_PinnedPost_UsesConfiguredHomeTemplate(bool summary, string expectedTemplate)
+		{
+			var id = Guid.NewGuid();
+			var entry = new Entry { EntryId = id.ToString() };
+			var manager = new Mock<IBlogManager>();
+			manager.Setup(x => x.GetEntryForEdit(id.ToString())).Returns(entry);
+			var mapper = new Mock<IMapper>();
+			mapper.Setup(x => x.Map<PostViewModel>(entry)).Returns(new PostViewModel { EntryId = entry.EntryId });
+			var embedding = new Mock<IExternalEmbeddingHandler>();
+			embedding.Setup(x => x.InjectCategoryLinksAsync(It.IsAny<string>())).ReturnsAsync((string content) => content);
+			embedding.Setup(x => x.InjectDynamicEmbeddingsAsync(It.IsAny<string>())).ReturnsAsync((string content) => content);
+			embedding.Setup(x => x.InjectIconsForBareLinksAsync(It.IsAny<string>())).ReturnsAsync((string content) => content);
+			var controller = CreateController(manager.Object, postMapper: mapper.Object, embeddingHandler: embedding.Object,
+				pinnedPostId: id.ToString("B"), summary: summary);
+
+			var result = Assert.IsType<ViewResult>(await controller.PreviewPost(new PostViewModel
+			{
+				EntryId = id.ToString(), Title = "Unsaved title", Content = "Unsaved content"
+			}));
+
+			Assert.Equal("PreviewPost", result.ViewName);
+			Assert.Equal(expectedTemplate, result.ViewData["PreviewTemplate"]);
+			Assert.Equal("Example Blog", result.ViewData["PageTitle"]);
+			Assert.Equal("Unsaved content", Assert.Single(Assert.IsType<ListPostsViewModel>(result.Model).Posts).Content);
+			manager.Verify(x => x.UpdateEntry(It.IsAny<Entry>()), Times.Never);
+		}
+
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public void PublicPost_PinnedPost_RedirectsToHome(bool guidRoute)
+		{
+			var id = Guid.NewGuid();
+			var entry = new Entry { EntryId = id.ToString() };
+			var manager = new Mock<IBlogManager>();
+			manager.Setup(x => x.GetBlogPost("pinned", null)).Returns(entry);
+			manager.Setup(x => x.GetBlogPostByGuid(id)).Returns(entry);
+			var controller = CreateController(manager.Object, pinnedPostId: id.ToString("B"));
+
+			var result = guidRoute ? controller.PostGuid(id) : controller.Post("pinned", null, null, null);
+
+			var redirect = Assert.IsType<RedirectToActionResult>(result);
+			Assert.Equal("Home", redirect.ControllerName);
+			Assert.Equal("Index", redirect.ActionName);
+			Assert.False(redirect.Permanent);
 		}
 
 		[Theory]
@@ -220,11 +272,15 @@ namespace DasBlog.Tests.UnitTests.Controllers
 			IFileSystemBinaryManager binaryManager = null,
 			IDasBlogPathResolver pathResolver = null,
 			IMapper postMapper = null,
-			IExternalEmbeddingHandler embeddingHandler = null)
+			IExternalEmbeddingHandler embeddingHandler = null,
+			string pinnedPostId = null,
+			bool summary = false)
 		{
 			var settings = new Mock<IDasBlogSettings>();
 			var siteConfig = new Mock<ISiteConfig>();
 			var metaTags = new Mock<IMetaTags>();
+			siteConfig.SetupGet(config => config.PostPinnedToHomePage).Returns(pinnedPostId);
+			siteConfig.SetupGet(config => config.ShowItemSummaryInAggregatedViews).Returns(summary);
 			siteConfig.SetupGet(config => config.Title).Returns("Example Blog");
 			siteConfig.SetupGet(config => config.Copyright).Returns("Example Author");
 			siteConfig.SetupGet(config => config.Root).Returns("https://example.com/");
