@@ -1,6 +1,6 @@
 @model DasBlog.Web.Models.BlogViewModels.ListPostsViewModel
 
-<partial name="_BlogPage" model="Model" />
+<partial name="@((string)ViewData["PreviewTemplate"])" model="Model" />
 
 <div id="dasblog-preview-notice" data-post-title="@Model.Posts[0].Title" role="status" style="position:fixed; right:1rem; top:1rem; z-index:10000; display:flex; align-items:center; gap:1rem; padding:0.75rem 1rem; border-radius:0.375rem; background:#212529; color:#fff; font:16px/1.4 system-ui, sans-serif; box-shadow:0 2px 8px rgba(0,0,0,0.3);">
     <span>Preview - unsaved changes</span>

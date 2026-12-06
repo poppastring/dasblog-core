@@ -9,7 +9,7 @@
 	var post = Model.Post;
 }
 
-@if (Model.ShowPageControl)
+@if (post.Comments != null && Model.ShowPageControl)
 {
 	@if (post.AllowComments && dasBlogSettings.SiteConfiguration.EnableComments)
 	{
@@ -22,7 +22,7 @@
 		<vc:comment-block comments="@post.Comments" />
 	</div>
 }
-else
+else if (post.Comments != null)
 {
 	<vc:comment-block comments="@post.Comments" />
 }
