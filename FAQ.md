@@ -58,7 +58,7 @@ A: DasBlog uses Jodit 4.19.10 for both post and static-page editing. The editor 
 
 
 #### Q: Can I preview edits before saving a post?
-A: While editing an existing post, select **Preview changes** to open the current unsaved content in the active theme in a new tab. Return to the editor to continue editing or save. The preview does not save or publish the post; links and sharing controls refer to the saved post, and comments are not shown. Embedded external content may contact its providers.
+A: While editing an existing post, select **Preview changes** to open the current unsaved content in the active theme in a new tab. Dismiss the preview badge with its close button, and return to the editor to continue editing or save. The preview does not save or publish the post; links and sharing controls refer to the saved post, and comments are not shown. Embedded external content may contact its providers.
 
 
 #### Q: How do I modify an existing theme safely?

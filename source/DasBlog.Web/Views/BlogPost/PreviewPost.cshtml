@@ -1,7 +1,19 @@
 @model DasBlog.Web.Models.BlogViewModels.ListPostsViewModel
 
-<div class="alert alert-info" role="status">
-    Preview of unsaved changes. Return to the editor tab to continue editing or save the post.
+<partial name="_BlogPage" model="Model" />
+
+<div id="dasblog-preview-notice" data-post-title="@Model.Posts[0].Title" role="status" style="position:fixed; right:1rem; top:1rem; z-index:10000; display:flex; align-items:center; gap:1rem; padding:0.75rem 1rem; border-radius:0.375rem; background:#212529; color:#fff; font:16px/1.4 system-ui, sans-serif; box-shadow:0 2px 8px rgba(0,0,0,0.3);">
+    <span>Preview - unsaved changes</span>
+    <button id="dasblog-preview-dismiss" type="button" aria-label="Dismiss preview notice" style="border:0; padding:0 0.25rem; background:transparent; color:inherit; font:inherit; font-size:1.5rem; line-height:1; cursor:pointer;">&times;</button>
 </div>
 
-<partial name="_BlogPage" model="Model" />
+<script>
+    (function () {
+        var previewNotice = document.getElementById('dasblog-preview-notice');
+        var postTitle = previewNotice.dataset.postTitle;
+        document.title = postTitle ? 'Preview: ' + postTitle : 'Preview';
+        document.getElementById('dasblog-preview-dismiss').addEventListener('click', function () {
+            previewNotice.remove();
+        });
+    })();
+</script>

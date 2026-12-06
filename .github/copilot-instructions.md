@@ -78,10 +78,11 @@ Projects under `source/`:
   changes) and run unit tests. Run integration tests if you touched the runtime,
   managers, or persistence.
 - Keep changes surgical. Unrelated formatting or refactors belong in a separate PR.
-- If a change affects user-visible behavior, configuration, or install steps,
-  update the matching page(s) under the
-  [wiki](https://github.com/poppastring/dasblog-core/wiki), `README.md`, or
-  `FAQ.md` in the same PR.
+- Update the matching [wiki](https://github.com/poppastring/dasblog-core/wiki),
+  `README.md`, or `FAQ.md` when a change materially affects how users use,
+  configure, or install DasBlog, or makes existing documentation inaccurate.
+  Minor cosmetic changes and incidental UI details (such as a preview tab title)
+  do not need documentation updates when they do not change the workflow.
 
 ## Pull requests
 
