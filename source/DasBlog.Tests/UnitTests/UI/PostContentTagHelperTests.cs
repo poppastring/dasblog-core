@@ -9,11 +9,14 @@ namespace DasBlog.Tests.UnitTests.UI
 {
 	public class PostContentTagHelperTests
 	{
-		[Fact]
-		public void Process_WhenDescriptionIsAvailable_RendersDescription()
+		[Theory]
+		[InlineData(false, "Full post content")]
+		[InlineData(true, "Post description")]
+		public void Process_DescriptionAvailable_UsesConfiguredContent(bool preferDescription, string expected)
 		{
 			var helper = new PostContentTagHelper
 			{
+				PreferDescription = preferDescription,
 				Post = new PostViewModel
 				{
 					Description = "Post description",
@@ -24,7 +27,38 @@ namespace DasBlog.Tests.UnitTests.UI
 
 			helper.Process(CreateContext(), output);
 
-			Assert.Equal("Post description", output.Content.GetContent());
+			Assert.Equal(expected, output.Content.GetContent());
+		}
+
+		[Fact]
+		public void Process_DefaultOptions_RendersFullContentWhenDescriptionIsAvailable()
+		{
+			var helper = new PostContentTagHelper
+			{
+				Post = new PostViewModel { Description = "Post description", Content = "<p>Full post content</p>" }
+			};
+			var output = CreateOutput();
+
+			helper.Process(CreateContext(), output);
+
+			Assert.Equal("<p>Full post content</p>", output.Content.GetContent());
+		}
+
+		[Fact]
+		public void Process_DescriptionPreferredAndHtmlStripped_UsesExistingLengthLimit()
+		{
+			var helper = new PostContentTagHelper
+			{
+				PreferDescription = true,
+				StripHtml = true,
+				ContentLength = 12,
+				Post = new PostViewModel { Description = "&lt;b&gt;Alpha beta gamma&lt;/b&gt;", Content = "Full post content" }
+			};
+			var output = CreateOutput();
+
+			helper.Process(CreateContext(), output);
+
+			Assert.Equal("Alpha beta ...", output.Content.GetContent());
 		}
 
 		[Theory]
@@ -35,6 +69,7 @@ namespace DasBlog.Tests.UnitTests.UI
 		{
 			var helper = new PostContentTagHelper
 			{
+				PreferDescription = true,
 				Post = new PostViewModel
 				{
 					Description = description,

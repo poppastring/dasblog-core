@@ -168,6 +168,9 @@ namespace DasBlog.Test.Integration
 				settings.SiteConfiguration.PostPinnedToHomePage = Guid.NewGuid().ToString();
 				using var unpinnedPost = await client.GetAsync("/post/" + PostId);
 				Assert.Equal(HttpStatusCode.OK, unpinnedPost.StatusCode);
+				var postHtml = await unpinnedPost.Content.ReadAsStringAsync();
+				Assert.Contains("<div class=\"dbc-post-content\"><p>INTRO_MARKER", postHtml);
+				Assert.Contains("FULL_BODY_MARKER", postHtml);
 				await AssertPreview(client, false);
 				output.WriteLine($"PASS: {initialTheme} -> {theme}, summary={summary}; baseline/immediate/reloaded home=200; persisted theme and rebound options verified.");
 			}
@@ -190,6 +193,7 @@ namespace DasBlog.Test.Integration
 				["EntryId"] = PostId,
 				["Title"] = "Unsaved preview title",
 				["Content"] = "<p>UNSAVED " + string.Join(" ", Enumerable.Repeat("preview", 120)) + " UNSAVED_FULL_MARKER</p>",
+				["Description"] = "UNSAVED_DESCRIPTION",
 				["AllowComments"] = "true"
 			});
 			using var response = await client.SendAsync(request);
@@ -198,7 +202,11 @@ namespace DasBlog.Test.Integration
 			Assert.Contains("UNSAVED", html);
 			Assert.Contains("Preview - unsaved changes", html);
 			Assert.DoesNotContain("Add a comment", html);
-			if (summary) Assert.DoesNotContain("UNSAVED_FULL_MARKER", html);
+			if (summary)
+			{
+				Assert.Contains("<div class=\"dbc-post-content\">UNSAVED_DESCRIPTION ...</div>", html);
+				Assert.DoesNotContain("UNSAVED_FULL_MARKER", html);
+			}
 			else Assert.Contains("UNSAVED_FULL_MARKER", html);
 		}
 
@@ -211,7 +219,8 @@ namespace DasBlog.Test.Integration
 				$"{stage}: expected 200, got {(int)response.StatusCode}; body: {html}");
 			Assert.Contains("<html", html);
 			Assert.Contains(PostTitle, html);
-			Assert.Contains("INTRO_MARKER", html);
+			if (summary) Assert.Contains("<div class=\"dbc-post-content\">DESCRIPTION_MARKER ...</div>", html);
+			else Assert.Contains("<div class=\"dbc-post-content\"><p>INTRO_MARKER", html);
 			// Actual selected theme stylesheet, not just the mutated options object.
 			Assert.Contains(theme == "dasblog" ? "/Themes/dasblog/custom.css" : $"/theme/{theme}/custom.css", html);
 			var bootstrapCss = theme == "darkly" || theme == "flatly"
@@ -283,6 +292,7 @@ namespace DasBlog.Test.Integration
 			var post = entries.Elements(ns + "Entry").Single(entry => entry.Element(ns + "EntryId").Value == PostId);
 			post.SetElementValue(ns + "Title", PostTitle);
 			post.SetElementValue(ns + "Content", "<p>INTRO_MARKER " + string.Join(" ", Enumerable.Repeat("fixture", 120)) + " FULL_BODY_MARKER</p>");
+			post.SetElementValue(ns + "Description", "DESCRIPTION_MARKER");
 			post.SetElementValue(ns + "AllowComments", "false");
 			entries.ReplaceNodes(post);
 			day.Save(Path.Combine(root, "content", "2003-07-31.dayentry.xml"));

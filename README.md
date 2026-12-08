@@ -63,6 +63,8 @@ Navigate to `http://localhost:5000`. The first request redirects you to `/accoun
 
 Check out the [wiki](https://github.com/poppastring/dasblog-core/wiki) for deployment guides, configuration, theme design, and architecture.
 
+In custom theme summary templates, use `<post-content post="@Model" prefer-description="true" strip-html="true" content-length="20" />` to prefer the post description and fall back to its content when the description is blank. Without `prefer-description`, `<post-content>` renders the full content. Summary templates may also be used on aggregate pages beyond the home page.
+
 Migrating from classic DasBlog? See the [migration guide](https://github.com/poppastring/dasblog-core/wiki/7.-Migrating-from-DasBlog).
 
 ## Contributing
