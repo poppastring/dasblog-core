@@ -14,9 +14,11 @@ namespace DasBlog.Web.TagHelpers.Post
 
 		public int ContentLength { get; set; } = 100000;
 
+		public bool PreferDescription { get; set; } = false;
+
 		public override void Process(TagHelperContext context, TagHelperOutput output)
 		{
-			var postText = string.IsNullOrWhiteSpace(Post.Description) ? Post.Content : Post.Description;
+			var postText = PreferDescription && !string.IsNullOrWhiteSpace(Post.Description) ? Post.Description : Post.Content;
 			var content = HttpUtility.HtmlDecode(postText);
 
 			output.TagName = "div";
