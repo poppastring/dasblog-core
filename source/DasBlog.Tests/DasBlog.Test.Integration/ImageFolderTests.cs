@@ -104,6 +104,17 @@ namespace DasBlog.Test.Integration
 			Assert.True(Directory.Exists(folder));
 		}
 
+		[Fact]
+		public void DeleteImage_ExistingPdf_RemovesSelectedFile()
+		{
+			using var fixture = new ImageFolderFixture();
+			var pdfPath = Path.Combine(fixture.Root, "guide.pdf");
+			File.WriteAllText(pdfPath, "pdf");
+
+			Assert.IsType<JsonResult>(fixture.Controller.DeleteImage("/", "guide.pdf"));
+			Assert.False(File.Exists(pdfPath));
+		}
+
 		[Theory]
 		[InlineData("/", "../photo.png")]
 		[InlineData("/", "site.config")]
@@ -124,6 +135,23 @@ namespace DasBlog.Test.Integration
 		{
 			using var fixture = new ImageFolderFixture();
 			Assert.IsType<NotFoundObjectResult>(fixture.Controller.DeleteImage("/", "missing.png"));
+		}
+
+		[Fact]
+		public void ListImages_ImageAndPdfFiles_IncludesBothAndMarksPdfAsNonImage()
+		{
+			using var fixture = new ImageFolderFixture();
+			File.WriteAllText(Path.Combine(fixture.Root, "photo.png"), "image");
+			File.WriteAllText(Path.Combine(fixture.Root, "document.pdf"), "pdf");
+			File.WriteAllText(Path.Combine(fixture.Root, "notes.txt"), "text");
+
+			var listed = JsonSerializer.SerializeToElement(Assert.IsType<JsonResult>(fixture.Controller.ListImages()).Value);
+			var files = listed.GetProperty("data").GetProperty("sources")[0].GetProperty("files");
+
+			Assert.Contains(files.EnumerateArray(), file => file.GetProperty("name").GetString() == "photo.png" && file.GetProperty("isImage").GetBoolean());
+			Assert.Contains(files.EnumerateArray(), file => file.GetProperty("name").GetString() == "document.pdf" &&
+				file.GetProperty("type").GetString() == "file" && !file.GetProperty("isImage").GetBoolean());
+			Assert.DoesNotContain(files.EnumerateArray(), file => file.GetProperty("name").GetString() == "notes.txt");
 		}
 
 		private sealed class ImageFolderFixture : IDisposable

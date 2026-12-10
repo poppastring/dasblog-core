@@ -65,16 +65,16 @@ namespace DasBlog.Web.TagHelpers.RichEdit
 						document.body.removeChild(input);
 					}}
 
-					function showImageUrlCopyMessage(message, isError) {{
+					function showFileUrlCopyMessage(message, isError) {{
 						if (typeof bootstrap === 'undefined' || !bootstrap.Toast) {{
 							console[isError ? 'error' : 'log'](message);
 							return;
 						}}
 
-						var container = document.getElementById('imageUrlCopyToastContainer');
+						var container = document.getElementById('fileUrlCopyToastContainer');
 						if (!container) {{
 							container = document.createElement('div');
-							container.id = 'imageUrlCopyToastContainer';
+							container.id = 'fileUrlCopyToastContainer';
 							container.className = 'toast-container position-fixed top-0 end-0 p-3';
 							container.style.zIndex = '1080';
 							document.body.appendChild(container);
@@ -94,28 +94,28 @@ namespace DasBlog.Web.TagHelpers.RichEdit
 						toast.show();
 					}}
 
-					function copySelectedImageUrl(url) {{
+					function copySelectedFileUrl(url) {{
 						var relativeUrl = toRelativeImageUrl(url);
 						if (!relativeUrl) {{
-							showImageUrlCopyMessage('No image URL was selected.', true);
+							showFileUrlCopyMessage('No file URL was selected.', true);
 							return;
 						}}
 
 						if (navigator.clipboard && navigator.clipboard.writeText) {{
 							navigator.clipboard.writeText(relativeUrl)
-								.then(function() {{ showImageUrlCopyMessage('Copied image URL: ' + relativeUrl, false); }})
+								.then(function() {{ showFileUrlCopyMessage('Copied file URL: ' + relativeUrl, false); }})
 								.catch(function() {{
 									fallbackCopyText(relativeUrl);
-									showImageUrlCopyMessage('Copied image URL: ' + relativeUrl, false);
+									showFileUrlCopyMessage('Copied file URL: ' + relativeUrl, false);
 								}});
 							return;
 						}}
 
 						fallbackCopyText(relativeUrl);
-						showImageUrlCopyMessage('Copied image URL: ' + relativeUrl, false);
+						showFileUrlCopyMessage('Copied file URL: ' + relativeUrl, false);
 					}}
 
-					function getImageUrlFromFileBrowserData(data) {{
+					function getFileUrlFromFileBrowserData(data) {{
 						if (!data) return '';
 
 						var files = data.files || data;
@@ -131,11 +131,11 @@ namespace DasBlog.Web.TagHelpers.RichEdit
 						return (data.baseurl || data.baseUrl || '') + name;
 					}}
 
-					function openImageUrlBrowser(editor) {{
+					function openFileUrlBrowser(editor) {{
 						if (!editor || !editor.filebrowser || typeof editor.filebrowser.open !== 'function') return;
 
 						editor.filebrowser.open(function(data) {{
-							copySelectedImageUrl(getImageUrlFromFileBrowserData(data));
+							copySelectedFileUrl(getFileUrlFromFileBrowserData(data));
 						}}, false);
 					}}
 
@@ -152,7 +152,7 @@ namespace DasBlog.Web.TagHelpers.RichEdit
 							'bold', 'italic', 'underline', 'strikethrough', '|',
 							'ul', 'ol', '|',
 							'paragraph', 'font', 'fontsize', '|',
-							'image', {{ name: 'imageUrl', tooltip: 'Copy image URL', icon: '<svg viewBox=""0 0 16 16"" xmlns=""http://www.w3.org/2000/svg""><path d=""M5 1.5A1.5 1.5 0 0 1 6.5 0h3A1.5 1.5 0 0 1 11 1.5V2h1.5A1.5 1.5 0 0 1 14 3.5v11a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 14.5v-11A1.5 1.5 0 0 1 3.5 2H5v-.5Zm1.5-.25a.25.25 0 0 0-.25.25v1c0 .138.112.25.25.25h3a.25.25 0 0 0 .25-.25v-1a.25.25 0 0 0-.25-.25h-3ZM3.5 3.25a.25.25 0 0 0-.25.25v11c0 .138.112.25.25.25h9a.25.25 0 0 0 .25-.25v-11a.25.25 0 0 0-.25-.25H11A1.5 1.5 0 0 1 9.5 4h-3A1.5 1.5 0 0 1 5 3.25H3.5Z""/></svg>', exec: function(editor) {{ openImageUrlBrowser(editor); }} }}, 'link', 'table', '|',
+							'image', {{ name: 'fileUrl', tooltip: 'Copy file URL', icon: '<svg viewBox=""0 0 16 16"" xmlns=""http://www.w3.org/2000/svg""><path d=""M5 1.5A1.5 1.5 0 0 1 6.5 0h3A1.5 1.5 0 0 1 11 1.5V2h1.5A1.5 1.5 0 0 1 14 3.5v11a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 14.5v-11A1.5 1.5 0 0 1 3.5 2H5v-.5Zm1.5-.25a.25.25 0 0 0-.25.25v1c0 .138.112.25.25.25h3a.25.25 0 0 0 .25-.25v-1a.25.25 0 0 0-.25-.25h-3ZM3.5 3.25a.25.25 0 0 0-.25.25v11c0 .138.112.25.25.25h9a.25.25 0 0 0 .25-.25v-11a.25.25 0 0 0-.25-.25H11A1.5 1.5 0 0 1 9.5 4h-3A1.5 1.5 0 0 1 5 3.25H3.5Z""/></svg>', exec: function(editor) {{ openFileUrlBrowser(editor); }} }}, 'link', 'table', '|',
 							'align', 'indent', 'outdent', '|',
 							'hr', 'eraser', 'source', '|',
 							'undo', 'redo', 'fullsize'
@@ -190,7 +190,7 @@ namespace DasBlog.Web.TagHelpers.RichEdit
 							}},
 							uploader: {{
 								url: imageApiPath + '/upload',
-								customUploadFunction: uploadImage,
+								customUploadFunction: uploadFile,
 								format: 'json',
 								filesVariableName: function(i) {{ return 'files'; }},
 								withCredentials: true,
@@ -212,7 +212,7 @@ namespace DasBlog.Web.TagHelpers.RichEdit
 						}},
 						uploader: {{
 							url: imageApiPath + '/upload',
-							customUploadFunction: uploadImage,
+							customUploadFunction: uploadFile,
 							format: 'json',
 							imagesExtensions: ['jpg', 'jpeg', 'png', 'gif', 'webp'],
 							filesVariableName: function(i) {{ return 'files'; }},
@@ -271,10 +271,10 @@ namespace DasBlog.Web.TagHelpers.RichEdit
 						return result;
 					}}
 
-					async function uploadImage(data, showProgress) {{
+					async function uploadFile(data, showProgress) {{
 						showProgress(10);
 						try {{
-							return await imageRequest('upload', data, 'Image upload');
+							return await imageRequest('upload', data, 'File upload');
 						}} catch (error) {{
 							return {{ success: false, message: error.message }};
 						}} finally {{
