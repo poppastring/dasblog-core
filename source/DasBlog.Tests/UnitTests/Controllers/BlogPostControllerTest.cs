@@ -228,6 +228,40 @@ namespace DasBlog.Tests.UnitTests.Controllers
 		}
 
 		[Fact]
+		public void UploadImage_Pdf_SavesFileInSelectedDirectory()
+		{
+			var binaryManager = new Mock<IFileSystemBinaryManager>();
+			binaryManager.Setup(manager => manager.SaveFile(It.IsAny<Stream>(), "gallery/guide.pdf"))
+				.Returns("/content/binary/gallery/guide.pdf");
+			var pathResolver = new Mock<IDasBlogPathResolver>();
+			pathResolver.SetupGet(resolver => resolver.BinariesPath)
+				.Returns(Path.Combine(Path.GetTempPath(), "dasblog-binary-test"));
+			var controller = CreateController(Mock.Of<IBlogManager>(), binaryManager.Object, pathResolver.Object);
+			var pdf = new FormFile(new MemoryStream(new byte[] { 1 }), 0, 1, "files", "guide.pdf");
+
+			var result = controller.UploadImage(pdf, "/gallery/");
+
+			Assert.IsType<JsonResult>(result);
+			binaryManager.Verify(manager => manager.SaveFile(It.IsAny<Stream>(), "gallery/guide.pdf"), Times.Once);
+		}
+
+		[Fact]
+		public void UploadImage_UnsupportedExtension_ReturnsBadRequest()
+		{
+			var binaryManager = new Mock<IFileSystemBinaryManager>();
+			var pathResolver = new Mock<IDasBlogPathResolver>();
+			pathResolver.SetupGet(resolver => resolver.BinariesPath)
+				.Returns(Path.Combine(Path.GetTempPath(), "dasblog-binary-test"));
+			var controller = CreateController(Mock.Of<IBlogManager>(), binaryManager.Object, pathResolver.Object);
+			var file = new FormFile(new MemoryStream(new byte[] { 1 }), 0, 1, "files", "notes.txt");
+
+			var result = controller.UploadImage(file);
+
+			Assert.IsType<BadRequestObjectResult>(result);
+			binaryManager.Verify(manager => manager.SaveFile(It.IsAny<Stream>(), It.IsAny<string>()), Times.Never);
+		}
+
+		[Fact]
 		public void UploadImage_PathOutsideBinaryDirectory_ReturnsBadRequest()
 		{
 			var binaryManager = new Mock<IFileSystemBinaryManager>();

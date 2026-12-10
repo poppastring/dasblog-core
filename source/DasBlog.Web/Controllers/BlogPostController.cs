@@ -808,6 +808,11 @@ namespace DasBlog.Web.Controllers
 			try
 			{
 				var fileName = Path.GetFileName(files.FileName.Replace('\\', '/'));
+				if (!FileBrowserExtensions.Contains(Path.GetExtension(fileName)))
+				{
+					return BadRequest(new { success = false, message = "Only image and PDF files can be uploaded" });
+				}
+
 				var targetFileName = relativePath == "/" ? fileName : $"{relativePath.Trim('/')}/{fileName}";
 				string imageUrl;
 				using (var stream = files.OpenReadStream())
@@ -914,9 +919,9 @@ namespace DasBlog.Web.Controllers
 		[Route("api/image/delete")]
 		public IActionResult DeleteImage([FromForm] string path = null, [FromForm] string name = null)
 		{
-			if (!IsValidImageFolderName(name) || !ImageExtensions.Contains(Path.GetExtension(name)))
+			if (!IsValidImageFolderName(name) || !FileBrowserExtensions.Contains(Path.GetExtension(name)))
 			{
-				return BadRequest(new { success = false, message = "Invalid image name" });
+				return BadRequest(new { success = false, message = "Invalid file name" });
 			}
 
 			if (!TryResolveBinaryDirectory(path, out var directoryPath, out _))
@@ -963,6 +968,8 @@ namespace DasBlog.Web.Controllers
 
 		private static readonly HashSet<string> ImageExtensions = new(StringComparer.OrdinalIgnoreCase)
 			{ ".jpg", ".jpeg", ".png", ".webp", ".gif", ".svg" };
+		private static readonly HashSet<string> FileBrowserExtensions = new(ImageExtensions, StringComparer.OrdinalIgnoreCase)
+			{ ".pdf" };
 
 		private static bool IsValidImageFolderName(string name)
 		{
@@ -1004,19 +1011,20 @@ namespace DasBlog.Web.Controllers
 				}
 
 				var files = Directory.GetFiles(directoryPath)
-					.Where(file => ImageExtensions.Contains(Path.GetExtension(file)))
+					.Where(file => FileBrowserExtensions.Contains(Path.GetExtension(file)))
 					.Select(file =>
 					{
 						var info = new FileInfo(file);
+						var isImage = ImageExtensions.Contains(Path.GetExtension(info.Name));
 						return new
 						{
 							file = info.Name,
 							name = info.Name,
-							type = "image",
-							thumb = info.Name,
+							type = isImage ? "image" : "file",
+							thumb = isImage ? info.Name : string.Empty,
 							changed = info.LastWriteTime.ToString("MM/dd/yyyy hh:mm tt"),
 							size = FormatFileSize(info.Length),
-							isImage = true
+							isImage
 						};
 					})
 					.OrderByDescending(file => file.changed)
