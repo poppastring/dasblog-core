@@ -1,6 +1,7 @@
 ﻿using DasBlog.Core.Common;
 using DasBlog.Core.Exceptions;
 using DasBlog.Web.Models;
+using DasBlog.Web.Services;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Caching.Memory;
 using System;
@@ -13,7 +14,7 @@ namespace DasBlog.Web.Controllers
 	{
 		protected const string CACHEKEY_RSS = "CACHEKEY_RSS";
 		protected const string CACHEKEY_ATOM = "CACHEKEY_ATOM";
-		protected const string CACHEKEY_FRONTPAGE = "CACHEKEY_FRONTPAGE";
+		protected const string CACHEKEY_FRONTPAGE = PostListViewModelService.FrontPageCacheKey;
 		protected const string CACHEKEY_ARCHIVE = "CACHEKEY_ARCHIVE";
 
 		// avoid the exception handling middleware which would log the exception again

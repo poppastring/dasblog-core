@@ -54,6 +54,11 @@
                 <td class="text-end">
                     @if (!theme.IsActive)
                     {
+                        <a class="btn btn-sm btn-outline-primary"
+                           asp-controller="themes" asp-action="previewtheme" asp-route-name="@theme.Name"
+                           target="_blank" rel="noopener" aria-label="Preview theme @theme.Name">
+                            <i class="fa-solid fa-eye me-1" aria-hidden="true"></i>Preview
+                        </a>
                         <form method="post"
                               asp-controller="themes" asp-action="setactive" asp-route-name="@theme.Name"
                               class="d-inline">

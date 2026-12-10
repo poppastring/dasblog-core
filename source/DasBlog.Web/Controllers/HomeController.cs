@@ -1,75 +1,42 @@
-﻿using AutoMapper;
+﻿using System;
+using System.Diagnostics;
+using System.Linq;
+using AutoMapper;
 using DasBlog.Core.Common;
 using DasBlog.Managers.Interfaces;
 using DasBlog.Services;
-using DasBlog.Services.ActivityLogs;
-using DasBlog.Services.Site;
 using DasBlog.Web.Models;
 using DasBlog.Web.Models.BlogViewModels;
+using DasBlog.Web.Services;
 using DasBlog.Web.Settings;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging;
-using Quartz.Util;
-using System;
-using System.Collections.Generic;
-using System.Diagnostics;
-using System.Linq;
 
 namespace DasBlog.Web.Controllers
 {
 	public class HomeController : DasBlogBaseController
 	{
 		private readonly IBlogManager blogManager;
-		private readonly ICommentManager commentManager;
 		private readonly IDasBlogSettings dasBlogSettings;
 		private readonly IMapper mapper;
 		private readonly ILogger<HomeController> logger;
-		private readonly IMemoryCache memoryCache;
-		private readonly IExternalEmbeddingHandler embeddingHandler;
+		private readonly IPostListViewModelService postLists;
 
-		public HomeController(IBlogManager blogManager, ICommentManager commentManager, IDasBlogSettings dasBlogSettings, IMapper mapper, 
-								ILogger<HomeController> logger, IMemoryCache memoryCache, IExternalEmbeddingHandler embeddingHandler) : base(dasBlogSettings)
+		public HomeController(IBlogManager blogManager, IDasBlogSettings dasBlogSettings, IMapper mapper,
+			ILogger<HomeController> logger, IPostListViewModelService postLists) : base(dasBlogSettings)
 		{
 			this.blogManager = blogManager;
-			this.commentManager = commentManager;
 			this.dasBlogSettings = dasBlogSettings;
 			this.mapper = mapper;
 			this.logger = logger;
-			this.memoryCache = memoryCache;
-			this.embeddingHandler = embeddingHandler;
+			this.postLists = postLists;
 		}
 
 		public IActionResult Index()
 		{
-			if (!memoryCache.TryGetValue(CACHEKEY_FRONTPAGE, out ListPostsViewModel lpvm))
-			{
-			lpvm = new ListPostsViewModel
-			{
-				Posts = HomePagePosts()
-			};
-
-			foreach( var post in lpvm.Posts )
-			{
-				post.Content = embeddingHandler.InjectCategoryLinksAsync(post.Content).GetAwaiter().GetResult();
-				post.Content = embeddingHandler.InjectIconsForBareLinksAsync(post.Content).GetAwaiter().GetResult();
-			}
-
-			AddComments(lpvm);
-
-			if (dasBlogSettings.SiteConfiguration.EnableStartPageCaching)
-				{
-					memoryCache.Set(CACHEKEY_FRONTPAGE, lpvm, SiteCacheSettings());
-				}
-			}
-
-			ViewData[Constants.ShowPageControl] = true;			
-			ViewData[Constants.PageNumber] = 0;
-			ViewData[Constants.PostCount] = lpvm.Posts.Count;
-			ViewData[Constants.EnableProgressiveFrontPageLoading] = dasBlogSettings.SiteConfiguration.EnableProgressiveFrontPageLoading;
-
-			return AggregatePostView(lpvm);
+			var model = postLists.GetHomePage(Request.Headers["Accept-Language"], SiteCacheSettings());
+			return HomePageView(model, dasBlogSettings.SiteConfiguration.EnableProgressiveFrontPageLoading);
 		}
 
 		[HttpGet("page")]
@@ -88,7 +55,7 @@ namespace DasBlog.Web.Controllers
 
 			var lpvm = PagePosts(index);
 
-			AddComments(lpvm);
+			postLists.AddComments(lpvm);
 
 			ViewData["Message"] = string.Format("Page...{0}", index);
 			ViewData[Constants.ShowPageControl] = true;			
@@ -113,7 +80,7 @@ namespace DasBlog.Web.Controllers
 				return NoContent();
 			}
 
-			AddComments(lpvm);
+			postLists.AddComments(lpvm);
 
 			return PartialView(dasBlogSettings.SiteConfiguration.ShowItemSummaryInAggregatedViews ? "_BlogItemsSummary" : "_BlogItems", lpvm);
 		}
@@ -139,25 +106,6 @@ namespace DasBlog.Web.Controllers
 			}
 		}
 
-		private ListPostsViewModel AddComments(ListPostsViewModel listPostsViewModel)
-		{
-			foreach (var post in listPostsViewModel.Posts)
-			{
-				var lcvm = new ListCommentsViewModel
-				{
-					Comments = commentManager.GetComments(post.EntryId, false)
-									.Select(comment => mapper.Map<CommentViewModel>(comment)).ToList(),
-					PostId = post.EntryId,
-					PostDate = post.CreatedDateTime,
-					CommentUrl = dasBlogSettings.GetCommentViewUrl(post.PermaLink),
-					AllowComments = post.AllowComments
-				};
-				post.Comments = lcvm;
-			}
-
-			return listPostsViewModel;
-		}
-
 		private ListPostsViewModel PagePosts(int index)
 		{
 			return new ListPostsViewModel
@@ -165,29 +113,6 @@ namespace DasBlog.Web.Controllers
 				Posts = blogManager.GetEntriesForPage(index, Request.Headers["Accept-Language"])
 								.Select(entry => mapper.Map<PostViewModel>(entry)).ToList()
 			};
-		}
-
-		private IList<PostViewModel> HomePagePosts()
-		{
-			IList<PostViewModel> posts = new List<PostViewModel>();
-
-			if (!dasBlogSettings.SiteConfiguration.PostPinnedToHomePage.IsNullOrWhiteSpace() &&
-				Guid.TryParse(dasBlogSettings.SiteConfiguration.PostPinnedToHomePage, out var results))
-			{
-				var entry = blogManager.GetBlogPostByGuid(results);
-
-				if (entry != null)
-				{
-					posts.Add(mapper.Map<PostViewModel>(entry));
-				}
-			}
-			else
-			{
-				posts = blogManager.GetFrontPagePosts(Request.Headers["Accept-Language"])
-							.Select(entry => mapper.Map<PostViewModel>(entry)).ToList();
-			}
-
-			return posts;
 		}
 	}
 }

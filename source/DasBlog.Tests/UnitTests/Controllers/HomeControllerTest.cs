@@ -1,15 +1,14 @@
-using System;
+﻿using System;
 using System.Diagnostics;
 using AutoMapper;
 using DasBlog.Managers.Interfaces;
 using DasBlog.Services;
-using DasBlog.Services.Site;
 using DasBlog.Web.Controllers;
 using DasBlog.Web.Models;
+using DasBlog.Web.Services;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging;
 using Moq;
 using Xunit;
@@ -87,8 +86,8 @@ namespace DasBlog.Tests.UnitTests.Controllers
 			var context = new DefaultHttpContext { TraceIdentifier = "trace-error-123" };
 			if (exception != null)
 				context.Features.Set<IExceptionHandlerPathFeature>(new ExceptionHandlerFeature { Error = exception, Path = "/post/broken-render" });
-			return new HomeController(Mock.Of<IBlogManager>(), Mock.Of<ICommentManager>(), Mock.Of<IDasBlogSettings>(),
-				Mock.Of<IMapper>(), logger, Mock.Of<IMemoryCache>(), Mock.Of<IExternalEmbeddingHandler>())
+			return new HomeController(Mock.Of<IBlogManager>(), Mock.Of<IDasBlogSettings>(),
+				Mock.Of<IMapper>(), logger, Mock.Of<IPostListViewModelService>())
 			{
 				ControllerContext = new ControllerContext { HttpContext = context }
 			};

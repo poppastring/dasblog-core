@@ -14,6 +14,7 @@ using DasBlog.Services.FileManagement;
 using DasBlog.Services.Site;
 using DasBlog.Web;
 using DasBlog.Web.Controllers;
+using DasBlog.Web.Services;
 using Microsoft.ApplicationInsights.Extensibility;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Builder;
@@ -21,6 +22,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Controllers;
+using Microsoft.AspNetCore.Mvc.Infrastructure;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.Mvc.ViewFeatures;
 using Microsoft.AspNetCore.TestHost;
@@ -103,7 +105,8 @@ namespace DasBlog.Test.Integration
 						app.UseAuthentication();
 						app.Use(async (context, next) =>
 						{
-							if (context.Request.Path == "/preview-test-token" || context.Request.Path == "/admin/post/preview")
+							if (context.Request.Path == "/preview-test-token" || context.Request.Path == "/admin/post/preview"
+								|| context.Request.Query.ContainsKey("theme-test-auth"))
 							{
 								context.User = new ClaimsPrincipal(new ClaimsIdentity(new[] { new Claim(ClaimTypes.Name, "test") }, "test"));
 							}
@@ -117,14 +120,23 @@ namespace DasBlog.Test.Integration
 						});
 						app.UseAuthorization();
 						app.UseHttpContext();
+						app.UseDasBlogNoIndexPolicy();
 						app.UseDasBlogEndpoints();
 					}));
 				using var client = server.CreateClient();
 				client.BaseAddress = new Uri("http://localhost");
+				var previewAction = Assert.Single(server.Services.GetRequiredService<IActionDescriptorCollectionProvider>()
+					.ActionDescriptors.Items.OfType<ControllerActionDescriptor>(), action => action.ActionName == "PreviewTheme");
+				Assert.Equal(typeof(ThemesController), previewAction.ControllerTypeInfo.AsType());
+				Assert.Equal("admin/themes/preview/{name}", previewAction.AttributeRouteInfo.Template.TrimStart('/'));
 				var monitor = server.Services.GetRequiredService<IOptionsMonitor<SiteConfig>>();
 				var settings = server.Services.GetRequiredService<IDasBlogSettings>();
 				Assert.Equal(initialTheme, monitor.CurrentValue.Theme);
 				await AssertHome(client, initialTheme, summary, "baseline");
+				await AssertCopiedThemePreview(client, server.Services.GetRequiredService<IThemeManager>(), initialTheme, summary);
+				Assert.Equal(initialTheme, monitor.CurrentValue.Theme);
+				Assert.Equal(initialTheme, XDocument.Load(paths.SiteConfigFilePath).Root.Element("Theme").Value);
+				await AssertHome(client, initialTheme, summary, "after theme preview");
 				using (var legacyStyle = await client.GetAsync("/lib/font-awesome/6.7.2/css/all.css?v=custom-theme"))
 				{
 					Assert.Equal(HttpStatusCode.Found, legacyStyle.StatusCode);
@@ -153,6 +165,16 @@ namespace DasBlog.Test.Integration
 				Assert.Equal(theme, saved.Root.Element("Theme").Value);
 				Assert.Equal("0", saved.Root.Element("ValidCommentTags").Attribute("name").Value);
 
+				using (var list = await client.GetAsync("/admin/themes?theme-test-auth=1"))
+				{
+					Assert.Equal(HttpStatusCode.OK, list.StatusCode);
+					var rows = (await list.Content.ReadAsStringAsync()).Split("<tr>", StringSplitOptions.None);
+					var activeRow = Assert.Single(rows, row => row.Contains($"<strong>{theme}</strong>"));
+					var previousRow = Assert.Single(rows, row => row.Contains($"<strong>{initialTheme}</strong>"));
+					Assert.DoesNotContain("/admin/themes/preview/", activeRow);
+					Assert.Contains($"/admin/themes/preview/{initialTheme}", previousRow);
+				}
+
 				// Explicit reload verifies XML rebinding without depending on watcher timing.
 				configuration.Reload();
 				Assert.NotSame(beforeActivation, monitor.CurrentValue);
@@ -179,6 +201,69 @@ namespace DasBlog.Test.Integration
 				// Only this test's unique temporary root is ever deleted.
 				Directory.Delete(temporaryRoot, recursive: true);
 			}
+		}
+
+		private static async Task AssertCopiedThemePreview(HttpClient client, IThemeManager themes, string activeTheme, bool summary)
+		{
+			const string copy = "preview-copy";
+			themes.CreateTheme(copy, activeTheme);
+			var layout = themes.ReadFile(copy, "_Layout.cshtml");
+			themes.WriteFile(copy, "_Layout.cshtml", layout.Replace("</body>", "<!-- PREVIEW_LAYOUT_MARKER --></body>"));
+			var pageName = summary ? "_BlogPageSummary.cshtml" : "_BlogPage.cshtml";
+			var page = themes.ReadFile(copy, pageName);
+			themes.WriteFile(copy, pageName, page + "\n<!-- PREVIEW_PAGE_MARKER -->");
+
+			using var anonymous = await client.GetAsync("/admin/themes/preview/preview-copy");
+			Assert.NotEqual(HttpStatusCode.OK, anonymous.StatusCode);
+
+			using var editor = await client.GetAsync("/admin/themes/edit/preview-copy/file?path=custom.css&theme-test-auth=1");
+			var editorHtml = await editor.Content.ReadAsStringAsync();
+			Assert.Equal(HttpStatusCode.OK, editor.StatusCode);
+			Assert.DoesNotContain("/admin/themes/preview/preview-copy", editorHtml);
+
+			using var themeList = await client.GetAsync("/admin/themes?theme-test-auth=1");
+			Assert.Equal(HttpStatusCode.OK, themeList.StatusCode);
+			var themeListHtml = await themeList.Content.ReadAsStringAsync();
+			foreach (var name in new[] { copy, activeTheme, activeTheme == "dasblog" ? "darkly" : "dasblog" })
+			{
+				var row = Assert.Single(themeListHtml.Split("<tr>", StringSplitOptions.None),
+					candidate => candidate.Contains($"<strong>{name}</strong>"));
+				if (name == activeTheme)
+				{
+					Assert.DoesNotContain("/admin/themes/preview/", row);
+				}
+				else
+				{
+					Assert.Equal(2, row.Split($"/admin/themes/preview/{name}", StringSplitOptions.None).Length);
+					Assert.Contains("target=\"_blank\"", row);
+					Assert.Contains("</i>Preview", row);
+				}
+
+				using var themePreview = await client.GetAsync($"/admin/themes/preview/{name}?theme-test-auth=1");
+				Assert.Equal(HttpStatusCode.OK, themePreview.StatusCode);
+				var previewHtml = await themePreview.Content.ReadAsStringAsync();
+				Assert.Contains($"Preview: {name} - saved theme.", previewHtml);
+				Assert.Contains(name == "dasblog" ? "/Themes/dasblog/custom.css" : $"/theme/{name}/custom.css", previewHtml);
+			}
+
+			using var response = await client.GetAsync("/admin/themes/preview/preview-copy?theme-test-auth=1");
+			var html = await response.Content.ReadAsStringAsync();
+			Assert.True(response.StatusCode == HttpStatusCode.OK, $"Preview returned {(int)response.StatusCode}: {html}");
+			Assert.Contains("PREVIEW_LAYOUT_MARKER", html);
+			Assert.Contains("PREVIEW_PAGE_MARKER", html);
+			Assert.Contains(PostTitle, html);
+			if (summary) Assert.Contains("DESCRIPTION_MARKER", html);
+			else Assert.Contains("FULL_BODY_MARKER", html);
+			Assert.Contains("/theme/preview-copy/custom.css?v=", html);
+			Assert.Contains("/theme/preview-copy/favicon.ico", html);
+			Assert.Contains("Preview: preview-copy - saved theme. The active theme is unchanged.", html);
+			Assert.True(response.Headers.CacheControl.NoStore);
+			Assert.Contains("noindex, nofollow", response.Headers.GetValues("X-Robots-Tag"));
+			Assert.Equal(layout, themes.ReadFile(activeTheme, "_Layout.cshtml"));
+			Assert.Equal(page, themes.ReadFile(activeTheme, pageName));
+
+			using var missing = await client.GetAsync("/admin/themes/preview/missing?theme-test-auth=1");
+			Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
 		}
 
 		private static async Task AssertPreview(HttpClient client, bool summary)

@@ -10,6 +10,7 @@ namespace DasBlog.Web.Settings
 	public class DasBlogLocationExpander : IViewLocationExpander
 	{
 		private const string THEME_KEY = "__theme";
+		public const string PreviewThemeKey = "DasBlog.PreviewTheme";
 
 		public IEnumerable<string> ExpandViewLocations(ViewLocationExpanderContext context, IEnumerable<string> viewLocations)
 		{
@@ -22,9 +23,10 @@ namespace DasBlog.Web.Settings
 
 		public void PopulateValues(ViewLocationExpanderContext context)
 		{
-			var siteConfig = context.ActionContext.HttpContext.RequestServices
+			var httpContext = context.ActionContext.HttpContext;
+			var siteConfig = httpContext.RequestServices
 				.GetRequiredService<IOptionsMonitor<SiteConfig>>().CurrentValue;
-			context.Values[THEME_KEY] = siteConfig.Theme;
+			context.Values[THEME_KEY] = httpContext.Items[PreviewThemeKey] as string ?? siteConfig.Theme;
 		}
 	}
 }

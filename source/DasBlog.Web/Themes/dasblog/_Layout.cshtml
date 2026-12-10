@@ -1,5 +1,17 @@
 ﻿@inject AppVersionInfo appInfo
 
+@{
+    var layoutPath = ViewContext.ExecutingFilePath;
+    var layoutTheme = layoutPath?.Split('/')[2];
+    var themeCss = string.Equals(layoutTheme, "dasblog", System.StringComparison.OrdinalIgnoreCase)
+        ? Url.Content("~/Themes/dasblog/custom.css")
+        : Url.Content($"~/theme/{layoutTheme}/custom.css");
+    if (Context.Items.ContainsKey(DasBlog.Web.Settings.DasBlogLocationExpander.PreviewThemeKey))
+    {
+        themeCss += $"?v={System.Guid.NewGuid():N}";
+    }
+}
+
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -31,7 +43,7 @@
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/twitter-bootstrap/5.3.3/css/bootstrap.min.css" integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH" crossorigin="anonymous" />
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css" integrity="sha384-nRgPTkuX86pH8yjPJUAFuASXQSSl2/bBUiNV47vSYpKFxHJhbcrGnmlYpYJMeD7a" crossorigin="anonymous" />
     <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
-    <link rel="stylesheet" href="~/Themes/dasblog/custom.css" />
+    <link rel="stylesheet" href="@themeCss" />
 
 </head>
 

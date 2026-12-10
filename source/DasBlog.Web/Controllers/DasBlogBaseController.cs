@@ -35,6 +35,15 @@ namespace DasBlog.Web.Settings
 			return View(BLOG_PAGE, listPostsViewModel);
 		}
 
+		protected ViewResult HomePageView(ListPostsViewModel listPostsViewModel, bool enableProgressiveLoading)
+		{
+			ViewData[Constants.ShowPageControl] = true;
+			ViewData[Constants.PageNumber] = 0;
+			ViewData[Constants.PostCount] = listPostsViewModel.Posts.Count;
+			ViewData[Constants.EnableProgressiveFrontPageLoading] = enableProgressiveLoading;
+			return AggregatePostView(listPostsViewModel);
+		}
+
 		protected ViewResult AggregatePostView(ListPostsViewModel listPostsViewModel)
 		{
 			DefaultPage();
