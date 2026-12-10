@@ -34,6 +34,10 @@ namespace DasBlog.Web.TagHelpers.RichEdit
 
 			string initScript = $@"
 				<link rel=""stylesheet"" href=""{JODIT_CSS_CDN}"" />
+				<style>
+					/* Override inline autosizing so source-mode clicks and typing do not collapse the scroll area. */
+					.jodit-container .jodit-source__mirror {{ display: block; height: 100% !important; }}
+				</style>
 				<script>
 				document.addEventListener('DOMContentLoaded', function() {{
 					function toRelativeImageUrl(url) {{
