@@ -192,7 +192,9 @@ namespace DasBlog.Test.Integration
 			var output = new TagHelperOutput("script", new TagHelperAttributeList(), (_, _) => Task.FromResult<TagHelperContent>(new DefaultTagHelperContent()));
 			builder.ProcessScripts(helper, context, output);
 			var markup = output.PostElement.GetContent();
-			var start = markup.IndexOf("<script>", StringComparison.Ordinal) + "<script>".Length;
+			var scriptStart = markup.IndexOf("<script>", StringComparison.Ordinal);
+			await page.EvaluateAsync("markup => document.head.insertAdjacentHTML('beforeend', markup)", markup.Substring(0, scriptStart));
+			var start = scriptStart + "<script>".Length;
 			var script = markup.Substring(start, markup.LastIndexOf("</script>", StringComparison.Ordinal) - start);
 			await page.EvaluateAsync("() => { " + script + " document.dispatchEvent(new Event('DOMContentLoaded')); }");
 		}
