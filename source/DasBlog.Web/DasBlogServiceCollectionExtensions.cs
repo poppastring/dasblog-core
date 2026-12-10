@@ -228,7 +228,8 @@ namespace DasBlog.Web
 			services.AddTransient<SiteEmailReport>();
 
 			services.AddScoped<IRichEditBuilder, JoditBuilder>()
-				.AddScoped<IBlogPostViewModelCreator, BlogPostViewModelCreator>();
+				.AddScoped<IBlogPostViewModelCreator, BlogPostViewModelCreator>()
+				.AddScoped<IPostListViewModelService, PostListViewModelService>();
 
 			services.AddRouting(options =>
 			{

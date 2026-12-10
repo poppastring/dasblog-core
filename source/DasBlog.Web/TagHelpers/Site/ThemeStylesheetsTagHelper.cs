@@ -1,4 +1,5 @@
 ﻿using DasBlog.Services;
+using DasBlog.Web.Settings;
 using Microsoft.AspNetCore.Mvc.Rendering;
 using Microsoft.AspNetCore.Mvc.Routing;
 using Microsoft.AspNetCore.Mvc.ViewFeatures;
@@ -28,9 +29,13 @@ namespace DasBlog.Web.TagHelpers.Site
 
 			var urlHelper = urlHelperFactory.GetUrlHelper(ViewContext);
 			var siteCssHref = urlHelper.Content("~/css/site.css");
+			var previewTheme = ViewContext.HttpContext.Items[DasBlogLocationExpander.PreviewThemeKey] as string;
+			var themeCssHref = previewTheme == null
+				? dasBlogSettings.ThemeCssUrl
+				: urlHelper.Content($"~/theme/{previewTheme}/custom.css?v={System.Guid.NewGuid():N}");
 
 			var siteCss = $"<link rel=\"stylesheet\" href=\"{siteCssHref}\" />";
-			var themeCss = $"<link rel=\"stylesheet\" href=\"{dasBlogSettings.ThemeCssUrl}\" />";
+			var themeCss = $"<link rel=\"stylesheet\" href=\"{themeCssHref}\" />";
 
 			output.Content.SetHtmlContent(siteCss + System.Environment.NewLine + themeCss);
 		}

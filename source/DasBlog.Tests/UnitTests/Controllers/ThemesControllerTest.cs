@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using System.IO;
 using AutoMapper;
 using DasBlog.Managers.Interfaces;
@@ -91,7 +91,7 @@ namespace DasBlog.Tests.UnitTests.Controllers
 				mapper.Setup(value => value.Map<SiteConfig, SiteConfig>(Live)).Returns(Candidate);
 				var context = new DefaultHttpContext();
 				Controller = new ThemesController(settings.Object, Files.Object, themes.Object, Mock.Of<IThemeContentValidator>(),
-					mapper.Object, monitor.Object, Logger)
+					mapper.Object, monitor.Object, Logger, Mock.Of<IPostListViewModelService>())
 				{
 					ControllerContext = new ControllerContext { HttpContext = context },
 					TempData = new TempDataDictionary(context, new InMemoryTempDataProvider())

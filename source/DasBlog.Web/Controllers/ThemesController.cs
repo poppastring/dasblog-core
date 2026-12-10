@@ -1,4 +1,5 @@
 ﻿using System;
+using System.IO;
 using System.Linq;
 using AutoMapper;
 using DasBlog.Core.Common;
@@ -27,6 +28,7 @@ namespace DasBlog.Web.Controllers
 		private readonly IMapper mapper;
 		private readonly IOptionsMonitor<SiteConfig> siteConfigMonitor;
 		private readonly ILogger<ThemesController> logger;
+		private readonly IPostListViewModelService postLists;
 
 		public ThemesController(
 			IDasBlogSettings dasBlogSettings,
@@ -35,7 +37,8 @@ namespace DasBlog.Web.Controllers
 			IThemeContentValidator themeContentValidator,
 			IMapper mapper,
 			IOptionsMonitor<SiteConfig> siteConfigMonitor,
-			ILogger<ThemesController> logger) : base(dasBlogSettings)
+			ILogger<ThemesController> logger,
+			IPostListViewModelService postLists) : base(dasBlogSettings)
 		{
 			this.dasBlogSettings = dasBlogSettings;
 			this.fileSystemBinaryManager = fileSystemBinaryManager;
@@ -44,6 +47,7 @@ namespace DasBlog.Web.Controllers
 			this.mapper = mapper;
 			this.siteConfigMonitor = siteConfigMonitor;
 			this.logger = logger;
+			this.postLists = postLists;
 		}
 
 		[HttpGet]
@@ -56,6 +60,33 @@ namespace DasBlog.Web.Controllers
 				ActiveTheme = dasBlogSettings.SiteConfiguration.Theme
 			};
 			return View("Index", vm);
+		}
+
+		[HttpGet("/admin/themes/preview/{name}")]
+		[ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+		public IActionResult PreviewTheme(string name)
+		{
+			ThemeInfo theme;
+			try
+			{
+				theme = themeManager.GetTheme(name);
+			}
+			catch (ArgumentException)
+			{
+				return NotFound();
+			}
+			catch (DirectoryNotFoundException)
+			{
+				return NotFound();
+			}
+
+			HttpContext.Items[DasBlogLocationExpander.PreviewThemeKey] = theme.Name;
+			var model = postLists.GetHomePage(Request.Headers["Accept-Language"], SiteCacheSettings());
+			var result = HomePageView(model, false);
+			ViewData["PreviewTemplate"] = result.ViewName;
+			ViewData["PreviewTheme"] = theme.Name;
+			result.ViewName = "~/Views/Themes/Preview.cshtml";
+			return result;
 		}
 
 		[HttpGet]

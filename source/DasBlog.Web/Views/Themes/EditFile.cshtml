@@ -57,10 +57,16 @@
         This file belongs to a built-in theme and is read-only. To customize, create a new theme by copying this one.
     </div>
 }
-else
+else if (Model.IsActiveTheme)
 {
     <div class="alert alert-warning">
         Editing live theme files takes effect immediately. Changes to <code>.cshtml</code> files can break the running site if Razor syntax is invalid.
+    </div>
+}
+else
+{
+    <div class="alert alert-info">
+        Save changes to this inactive theme before previewing. The active theme remains unchanged until you set this theme as active.
     </div>
 }
 
