@@ -184,10 +184,10 @@ namespace DasBlog.Test.Integration
 			Assert.Equal("default", await page.EvaluateAsync<string>("() => window.dasBlogEditor.filebrowser.state.currentSource"));
 		}
 
-		internal static async Task InitializeEditorAsync(IPage page)
+		internal static async Task InitializeEditorAsync(IPage page, string controlId = "editor")
 		{
 			var builder = new JoditBuilder(new TestUrlResolver());
-			var helper = new RichEditScriptsTagHelper(builder) { ControlId = "editor" };
+			var helper = new RichEditScriptsTagHelper(builder) { ControlId = controlId };
 			var context = new TagHelperContext(new TagHelperAttributeList(), new Dictionary<object, object>(), "test");
 			var output = new TagHelperOutput("script", new TagHelperAttributeList(), (_, _) => Task.FromResult<TagHelperContent>(new DefaultTagHelperContent()));
 			builder.ProcessScripts(helper, context, output);

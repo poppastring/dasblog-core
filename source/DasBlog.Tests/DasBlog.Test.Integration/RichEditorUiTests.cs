@@ -57,19 +57,28 @@ namespace DasBlog.Test.Integration
 		}
 
 		[SkippableTheory]
-		[InlineData(false)]
-		[InlineData(true)]
-		public async Task SavePost_RestoresEditorModeAndPosition(bool sourceMode)
+		[InlineData("post", false)]
+		[InlineData("post", true)]
+		[InlineData("about", false)]
+		[InlineData("about", true)]
+		[InlineData("404", false)]
+		[InlineData("404", true)]
+		public async Task SaveRichEditor_RestoresEditorModeAndPosition(string pageName, bool sourceMode)
 		{
 			Skip.If(AreWe.InDockerOrBuildServer);
 			var directory = new DirectoryInfo(AppContext.BaseDirectory);
-			while (directory != null && !File.Exists(Path.Combine(directory.FullName, "DasBlog.Web", "wwwroot", "js", "post-editor-state.js")))
+			while (directory != null && !File.Exists(Path.Combine(directory.FullName, "DasBlog.Web", "wwwroot", "js", "editor-state.js")))
 				directory = directory.Parent;
 			Assert.NotNull(directory);
-			var script = await File.ReadAllTextAsync(Path.Combine(directory.FullName, "DasBlog.Web", "wwwroot", "js", "post-editor-state.js"));
+			var script = await File.ReadAllTextAsync(Path.Combine(directory.FullName, "DasBlog.Web", "wwwroot", "js", "editor-state.js"));
 			var content = string.Join("\n", Enumerable.Range(0, 200).Select(i => $"<p>Paragraph {i}: Long post content for the editor.</p>"));
-			var html = "<!DOCTYPE html><html><body><div style='height:300px'></div><form id='EditPostForm' method='post' action='/post/1/edit'><textarea id='editor' name='content'>"
-				+ WebUtility.HtmlEncode(content) + "</textarea><button id='hiddenSaveButton' type='submit'>Save</button></form><div style='height:1000px'></div></body></html>";
+			var isPost = pageName == "post";
+			var path = isPost ? "/post/1/edit" : $"/staticpages/edit/{pageName}";
+			var controlId = isPost ? "editor" : "static-page-content";
+			var saveId = isPost ? "hiddenSaveButton" : "static-page-save";
+			var formId = isPost ? " id='EditPostForm'" : string.Empty;
+			var html = $"<!DOCTYPE html><html><body><div style='height:300px'></div><form{formId} method='post' action='{path}'><textarea id='{controlId}' name='content'>"
+				+ WebUtility.HtmlEncode(content) + $"</textarea><button id='{saveId}' type='submit'>Save</button></form><div style='height:1000px'></div></body></html>";
 			using var playwright = await Playwright.CreateAsync();
 			await using var browser = await playwright.Chromium.LaunchAsync(new BrowserTypeLaunchOptions { Headless = true });
 			var page = await browser.NewPageAsync();
@@ -84,11 +93,11 @@ namespace DasBlog.Test.Integration
 			{
 				await page.AddStyleTagAsync(new PageAddStyleTagOptions { Url = "https://cdn.jsdelivr.net/npm/jodit@4.19.10/es2021/jodit.min.css" });
 				await page.AddScriptTagAsync(new PageAddScriptTagOptions { Url = "https://cdn.jsdelivr.net/npm/jodit@4.19.10/es2021/jodit.min.js" });
-				await ImageBrowserUiTests.InitializeEditorAsync(page);
+				await ImageBrowserUiTests.InitializeEditorAsync(page, controlId);
 				await page.AddScriptTagAsync(new PageAddScriptTagOptions { Content = script });
 			}
 
-			await page.GotoAsync("http://editor-test.local/post/1/edit");
+			await page.GotoAsync("http://editor-test.local" + path);
 			await InitializeAsync();
 			await page.EvaluateAsync(@"source => {
 				window.dasBlogEditor.setMode(source ? Jodit.MODE_SOURCE : Jodit.MODE_WYSIWYG);
@@ -100,7 +109,7 @@ namespace DasBlog.Test.Integration
 			const string scrollPosition = "() => Array.from(document.querySelectorAll('.jodit-workplace, .jodit-source, .jodit-source__mirror, .jodit-wysiwyg')).reduce((total, element) => total + element.scrollTop, 0)";
 			var before = await page.EvaluateAsync<double>(scrollPosition);
 			Assert.True(before > 1000);
-			await page.RunAndWaitForNavigationAsync(() => page.EvaluateAsync("() => document.getElementById('hiddenSaveButton').click()"));
+			await page.RunAndWaitForNavigationAsync(() => page.EvaluateAsync("id => document.getElementById(id).click()", saveId));
 			Assert.True(posted);
 			await InitializeAsync();
 			await page.WaitForFunctionAsync($"() => ({scrollPosition})() > 1000");
@@ -108,7 +117,54 @@ namespace DasBlog.Test.Integration
 			Assert.InRange(after, before - 100, before + 100);
 			Assert.Equal(sourceMode, await page.EvaluateAsync<bool>("() => window.dasBlogEditor.getMode() === Jodit.MODE_SOURCE"));
 			Assert.InRange(await page.EvaluateAsync<double>("() => window.scrollY"), 190, 210);
-			Assert.Null(await page.EvaluateAsync<string>("() => sessionStorage.getItem('dasblog-post-editor:' + location.pathname)"));
+			Assert.Null(await page.EvaluateAsync<string>("() => sessionStorage.getItem('dasblog-editor:' + location.pathname)"));
+		}
+
+		[SkippableTheory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task SaveThemeFile_RestoresPositionForSameFile(bool keyboardSave)
+		{
+			Skip.If(AreWe.InDockerOrBuildServer);
+			var directory = new DirectoryInfo(AppContext.BaseDirectory);
+			while (directory != null && !File.Exists(Path.Combine(directory.FullName, "DasBlog.Web", "wwwroot", "js", "editor-state.js")))
+				directory = directory.Parent;
+			Assert.NotNull(directory);
+			var webRoot = Path.Combine(directory.FullName, "DasBlog.Web", "wwwroot");
+			var script = await File.ReadAllTextAsync(Path.Combine(webRoot, "js", "editor-state.js"));
+			var codeMirror = await File.ReadAllTextAsync(Path.Combine(webRoot, "lib", "codemirror", "5.65.16", "codemirror.min.js"));
+			var css = await File.ReadAllTextAsync(Path.Combine(webRoot, "lib", "codemirror", "5.65.16", "codemirror.min.css"));
+			var content = string.Join("\n", Enumerable.Range(0, 300).Select(i => $"Line {i}: theme file content"));
+			var html = "<!DOCTYPE html><html><body><div style='height:300px'></div><form method='post' action='/admin/themes/edit/custom/file'>"
+				+ "<input name='RelativePath' value='_Layout.cshtml' type='hidden'><textarea id='theme-file-content' name='Content'>"
+				+ WebUtility.HtmlEncode(content) + "</textarea><button id='theme-file-save' type='submit'>Save</button></form><div style='height:1000px'></div></body></html>";
+			using var playwright = await Playwright.CreateAsync();
+			await using var browser = await playwright.Chromium.LaunchAsync(new BrowserTypeLaunchOptions { Headless = true });
+			var page = await browser.NewPageAsync();
+			await page.RouteAsync("http://editor-test.local/**", route => route.FulfillAsync(new RouteFulfillOptions { ContentType = "text/html", Body = html }));
+
+			async Task InitializeAsync()
+			{
+				await page.AddStyleTagAsync(new PageAddStyleTagOptions { Content = css });
+				await page.AddScriptTagAsync(new PageAddScriptTagOptions { Content = codeMirror });
+				await page.EvaluateAsync("() => { const editor = CodeMirror.fromTextArea(document.getElementById('theme-file-content'), { lineNumbers: true }); editor.setSize(null, 500); }");
+				await page.AddScriptTagAsync(new PageAddScriptTagOptions { Content = script });
+			}
+
+			await page.GotoAsync("http://editor-test.local/admin/themes/edit/custom/file?path=_Layout.cshtml");
+			await page.EvaluateAsync("() => sessionStorage.setItem('dasblog-editor:' + location.pathname + ':custom.css', 'other file')");
+			await InitializeAsync();
+			await page.EvaluateAsync("() => { document.querySelector('.CodeMirror').CodeMirror.scrollTo(0, 3000); window.scrollTo(0, 200); }");
+			var before = await page.EvaluateAsync<double>("() => document.querySelector('.CodeMirror').CodeMirror.getScrollInfo().top");
+			Assert.True(before > 1000);
+			await page.RunAndWaitForNavigationAsync(() => page.EvaluateAsync("keyboard => { const form = document.querySelector('form'); if (keyboard) form.requestSubmit(); else document.getElementById('theme-file-save').click(); }", keyboardSave));
+			await InitializeAsync();
+			await page.WaitForFunctionAsync("() => document.querySelector('.CodeMirror').CodeMirror.getScrollInfo().top > 1000");
+			var after = await page.EvaluateAsync<double>("() => document.querySelector('.CodeMirror').CodeMirror.getScrollInfo().top");
+			Assert.InRange(after, before - 100, before + 100);
+			Assert.InRange(await page.EvaluateAsync<double>("() => window.scrollY"), 190, 210);
+			Assert.Null(await page.EvaluateAsync<string>("() => sessionStorage.getItem('dasblog-editor:' + location.pathname + ':_Layout.cshtml')"));
+			Assert.Equal("other file", await page.EvaluateAsync<string>("() => sessionStorage.getItem('dasblog-editor:' + location.pathname + ':custom.css')"));
 		}
 	}
 }
