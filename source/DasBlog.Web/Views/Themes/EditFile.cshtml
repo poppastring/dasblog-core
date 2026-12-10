@@ -244,9 +244,9 @@ else
                 editor.save();
                 submitting = true;
                 if (typeof form.requestSubmit === 'function') {
-                    form.requestSubmit();
+                    form.requestSubmit(saveBtn);
                 } else {
-                    form.submit();
+                    saveBtn.click();
                 }
             }
 
@@ -280,4 +280,5 @@ else
             }
         })();
     </script>
+    <script src="~/js/editor-state.js" asp-append-version="true"></script>
 }
