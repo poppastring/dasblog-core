@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Linq;
 using Moq;
 using Xunit;
@@ -72,6 +72,27 @@ namespace DasBlog.Tests.UnitTests.Managers
             Assert.NotNull(result);
             Assert.Equal(1, result.Count);
             Assert.Contains(result.Cast<Entry>(), e => e.Title == "Hello World");
+        }
+
+        [Fact]
+        public void SearchEntries_UnquotedWordBeforeQuotedPhrase_ReturnsOnlyMatchingEntries()
+        {
+            var entries = new EntryCollection();
+            entries.Add(new Entry { Title = "cat photos" });
+            entries.Add(new Entry { Title = "dog park" });
+            entries.Add(new Entry { Title = "bird watching" });
+            dataServiceMock.Setup(d => d.GetEntriesForDay(
+                It.IsAny<DateTime>(), It.IsAny<DateTimeZone>(),
+                It.IsAny<string>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<string>()
+            )).Returns(entries);
+
+            var manager = CreateManager();
+            var result = manager.SearchEntries("cat \"dog park\"", null);
+
+            Assert.Equal(2, result.Count);
+            Assert.Contains(result.Cast<Entry>(), e => e.Title == "cat photos");
+            Assert.Contains(result.Cast<Entry>(), e => e.Title == "dog park");
+            Assert.DoesNotContain(result.Cast<Entry>(), e => e.Title == "bird watching");
         }
     }
 }

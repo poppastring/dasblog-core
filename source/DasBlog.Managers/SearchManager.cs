@@ -1,4 +1,4 @@
-using DasBlog.Managers.Interfaces;
+﻿using DasBlog.Managers.Interfaces;
 using DasBlog.Services;
 using newtelligence.DasBlog.Runtime;
 using System;
@@ -100,18 +100,19 @@ namespace DasBlog.Managers
 
 			for (int index = 0; index < splitString.Length; index++)
 			{
-				if (splitString[index] != "")
+				string segment = splitString[index];
+				if (segment == "")
+					continue;
+
+				if (segment.Length >= 2 && segment[0] == '"' && segment[^1] == '"')
 				{
-					if (index == splitString.Length - 1)
+					searchWords.Add(segment.Substring(1, segment.Length - 2));
+				}
+				else
+				{
+					foreach (string s in segment.Split(' '))
 					{
-						foreach (string s in splitString[index].Split(' '))
-						{
-							if (s != "") searchWords.Add(s);
-						}
-					}
-					else
-					{
-						searchWords.Add(splitString[index].Substring(1, splitString[index].Length - 2));
+						if (s != "") searchWords.Add(s);
 					}
 				}
 			}
