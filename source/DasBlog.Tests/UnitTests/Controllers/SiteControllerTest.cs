@@ -1,13 +1,18 @@
-﻿using AutoMapper;
+﻿using System;
+using AutoMapper;
 using DasBlog.Managers.Interfaces;
 using DasBlog.Services;
+using DasBlog.Services.ConfigFile;
 using DasBlog.Services.ConfigFile.Interfaces;
+using DasBlog.Services.Site;
 using DasBlog.Web.Controllers;
+using DasBlog.Web.Models.BlogViewModels;
+using DasBlog.Web.Services;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Caching.Memory;
-using Microsoft.Extensions.Logging;
 using Moq;
+using newtelligence.DasBlog.Runtime;
 using Xunit;
 
 namespace DasBlog.Tests.UnitTests.Controllers
@@ -43,6 +48,57 @@ namespace DasBlog.Tests.UnitTests.Controllers
 			Assert.Contains("Sitemap: http://internal.example.com:8080/blog/sitemap.xml", content.Content);
 		}
 
+		[Theory]
+		[InlineData(false, false)]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public void MicroSummary_PinnedHomePage_ReturnsSameTitleWithoutPoisoningCache(bool caching, bool homeFirst)
+		{
+			var pinnedId = Guid.NewGuid();
+			var pinned = new Entry { EntryId = pinnedId.ToString(), Title = "Pinned post" };
+			var latest = new Entry { EntryId = "latest", Title = "Latest post" };
+			var blog = new Mock<IBlogManager>();
+			blog.Setup(manager => manager.GetBlogPostByGuid(pinnedId)).Returns(pinned);
+			blog.Setup(manager => manager.GetFrontPagePosts("en-US")).Returns(new EntryCollection { latest });
+			var mapper = new Mock<IMapper>();
+			mapper.Setup(value => value.Map<PostViewModel>(pinned))
+				.Returns(() => new PostViewModel { EntryId = pinned.EntryId, Title = pinned.Title, Content = "original", PermaLink = "pinned" });
+			mapper.Setup(value => value.Map<PostViewModel>(latest))
+				.Returns(() => new PostViewModel { EntryId = latest.EntryId, Title = latest.Title, Content = "latest", PermaLink = "latest" });
+			var comments = new Mock<ICommentManager>();
+			comments.Setup(manager => manager.GetComments(pinned.EntryId, false)).Returns(new CommentCollection());
+			var settings = new Mock<IDasBlogSettings>();
+			settings.SetupGet(value => value.SiteConfiguration).Returns(new SiteConfig
+			{
+				EnableStartPageCaching = caching,
+				PostPinnedToHomePage = pinnedId.ToString()
+			});
+			settings.Setup(value => value.GetCommentViewUrl("pinned")).Returns("/comments/pinned");
+			var embedding = new Mock<IExternalEmbeddingHandler>();
+			embedding.Setup(value => value.InjectCategoryLinksAsync("original")).ReturnsAsync("linked");
+			embedding.Setup(value => value.InjectIconsForBareLinksAsync("linked")).ReturnsAsync("prepared");
+			using var cache = new MemoryCache(new MemoryCacheOptions());
+			var postLists = new PostListViewModelService(blog.Object, comments.Object, settings.Object, mapper.Object, cache, embedding.Object);
+			var controller = new SiteController(Mock.Of<ISiteManager>(), settings.Object, postLists)
+			{
+				ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
+			};
+			controller.Request.Headers.AcceptLanguage = "en-US";
+			if (homeFirst) postLists.GetHomePage("en-US", new MemoryCacheEntryOptions());
+
+			var result = Assert.IsType<OkObjectResult>(controller.MicroSummary());
+			var home = postLists.GetHomePage("en-US", new MemoryCacheEntryOptions());
+
+			Assert.Equal("Pinned post", result.Value);
+			var post = Assert.Single(home.Posts);
+			Assert.Equal("Pinned post", post.Title);
+			Assert.Equal("prepared", post.Content);
+			Assert.Equal("/comments/pinned", post.Comments.CommentUrl);
+			Assert.Equal(caching, cache.TryGetValue(PostListViewModelService.FrontPageCacheKey, out _));
+			blog.Verify(manager => manager.GetFrontPagePosts(It.IsAny<string>()), Times.Never);
+		}
+
 		private static SiteController CreateController(string siteRoot)
 		{
 			var siteConfig = new Mock<ISiteConfig>();
@@ -52,11 +108,8 @@ namespace DasBlog.Tests.UnitTests.Controllers
 
 			return new SiteController(
 				Mock.Of<ISiteManager>(),
-				Mock.Of<IBlogManager>(),
 				settings.Object,
-				new MemoryCache(new MemoryCacheOptions()),
-				Mock.Of<IMapper>(),
-				Mock.Of<ILogger<SiteController>>())
+				Mock.Of<IPostListViewModelService>())
 			{
 				ControllerContext = new ControllerContext
 				{

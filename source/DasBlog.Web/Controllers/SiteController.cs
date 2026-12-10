@@ -1,34 +1,24 @@
 ﻿using System.Linq;
 using System.Text;
-using AutoMapper;
 using DasBlog.Managers.Interfaces;
 using DasBlog.Services;
-using DasBlog.Services.ActivityLogs;
-using DasBlog.Web.Models.BlogViewModels;
+using DasBlog.Web.Services;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.Extensions.Caching.Memory;
-using Microsoft.Extensions.Logging;
 
 namespace DasBlog.Web.Controllers
 {
     [Route("site")]
     public class SiteController : DasBlogController
     {
-        private readonly ISiteManager siteManager;
-		private readonly IBlogManager blogManager;
+		private readonly ISiteManager siteManager;
 		private readonly IDasBlogSettings dasBlogSettings;
-		private readonly IMemoryCache memoryCache;
-		private readonly IMapper mapper;
-		private readonly ILogger<SiteController> logger;
+		private readonly IPostListViewModelService postLists;
 
-		public SiteController(ISiteManager siteManager, IBlogManager blogManager, IDasBlogSettings dasBlogSettings, IMemoryCache memoryCache, IMapper mapper, ILogger<SiteController> logger)
-        {
+		public SiteController(ISiteManager siteManager, IDasBlogSettings dasBlogSettings, IPostListViewModelService postLists)
+		{
 			this.siteManager = siteManager;
-			this.blogManager = blogManager;
 			this.dasBlogSettings = dasBlogSettings;
-			this.memoryCache = memoryCache;
-			this.mapper = mapper;
-			this.logger = logger;
+			this.postLists = postLists;
 		}
 
 		[Produces("text/xml")]
@@ -74,19 +64,8 @@ namespace DasBlog.Web.Controllers
 		[HttpGet("microsummary")]
 		public ActionResult MicroSummary()
 		{
-			if (!memoryCache.TryGetValue(CACHEKEY_FRONTPAGE, out ListPostsViewModel lpvm))
-			{
-				lpvm = new ListPostsViewModel
-				{
-					Posts = blogManager.GetFrontPagePosts(Request.Headers["Accept-Language"])
-								.Select(entry => mapper.Map<PostViewModel>(entry))
-								.Select(editentry => editentry).ToList()
-				};
-
-				memoryCache.Set(CACHEKEY_FRONTPAGE, lpvm, SiteCacheSettings());
-			};
-
-			return Ok(lpvm?.Posts.FirstOrDefault()?.Title);
+			var model = postLists.GetHomePage(Request.Headers["Accept-Language"], SiteCacheSettings());
+			return Ok(model.Posts.FirstOrDefault()?.Title);
 		}
 	}
 }
