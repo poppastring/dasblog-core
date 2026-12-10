@@ -14,6 +14,7 @@ using DasBlog.Services.FileManagement;
 using DasBlog.Services.Site;
 using DasBlog.Web;
 using DasBlog.Web.Controllers;
+using DasBlog.Web.Models.BlogViewModels;
 using DasBlog.Web.Services;
 using Microsoft.ApplicationInsights.Extensibility;
 using Microsoft.AspNetCore.Antiforgery;
@@ -26,6 +27,7 @@ using Microsoft.AspNetCore.Mvc.Infrastructure;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.Mvc.ViewFeatures;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -132,6 +134,25 @@ namespace DasBlog.Test.Integration
 				var monitor = server.Services.GetRequiredService<IOptionsMonitor<SiteConfig>>();
 				var settings = server.Services.GetRequiredService<IDasBlogSettings>();
 				Assert.Equal(initialTheme, monitor.CurrentValue.Theme);
+				var cache = server.Services.GetRequiredService<IMemoryCache>();
+				foreach (var caching in new[] { false, true })
+				{
+					cache.Remove(PostListViewModelService.FrontPageCacheKey);
+					settings.SiteConfiguration.EnableStartPageCaching = caching;
+					using var microsummary = await client.GetAsync("/site/microsummary");
+					Assert.Equal(HttpStatusCode.OK, microsummary.StatusCode);
+					Assert.Equal(PostTitle, await microsummary.Content.ReadAsStringAsync());
+					Assert.Equal(caching, cache.TryGetValue(PostListViewModelService.FrontPageCacheKey, out ListPostsViewModel cachedHome));
+					if (caching) Assert.NotNull(Assert.Single(cachedHome.Posts).Comments);
+					await AssertHome(client, initialTheme, summary, $"after microsummary (caching={caching})");
+					cache.Remove(PostListViewModelService.FrontPageCacheKey);
+					await AssertHome(client, initialTheme, summary, $"before microsummary (caching={caching})");
+					using var afterHome = await client.GetAsync("/site/microsummary");
+					Assert.Equal(HttpStatusCode.OK, afterHome.StatusCode);
+					Assert.Equal(PostTitle, await afterHome.Content.ReadAsStringAsync());
+				}
+				cache.Remove(PostListViewModelService.FrontPageCacheKey);
+				settings.SiteConfiguration.EnableStartPageCaching = false;
 				await AssertHome(client, initialTheme, summary, "baseline");
 				await AssertCopiedThemePreview(client, server.Services.GetRequiredService<IThemeManager>(), initialTheme, summary);
 				Assert.Equal(initialTheme, monitor.CurrentValue.Theme);
