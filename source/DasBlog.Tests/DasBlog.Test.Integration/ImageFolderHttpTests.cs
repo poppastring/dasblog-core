@@ -174,7 +174,7 @@ namespace DasBlog.Test.Integration
 						});
 					});
 					await page.GotoAsync("http://image-test.local/");
-					await page.AddScriptTagAsync(new PageAddScriptTagOptions { Url = "https://cdn.jsdelivr.net/npm/jodit@4/es2021/jodit.min.js" });
+					await page.AddScriptTagAsync(new PageAddScriptTagOptions { Url = "https://cdn.jsdelivr.net/npm/jodit@4.19.10/es2021/jodit.min.js" });
 					await ImageBrowserUiTests.InitializeEditorAsync(page);
 					await page.EvaluateAsync("() => window.dasBlogEditor.filebrowser.open()");
 					await page.GetByText("Add folder", new PageGetByTextOptions { Exact = true }).ClickAsync();
@@ -182,8 +182,7 @@ namespace DasBlog.Test.Integration
 					await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Ok", Exact = true }).ClickAsync();
 					await page.GetByText("Browser folder", new PageGetByTextOptions { Exact = true }).ClickAsync();
 					await page.WaitForFunctionAsync("() => window.dasBlogEditor.filebrowser.state.currentPath.includes('Browser folder')");
-					var chooser = await page.RunAndWaitForFileChooserAsync(() => page.Locator("input[type=file]").ClickAsync());
-					await chooser.SetFilesAsync(new FilePayload { Name = "photo.png", MimeType = "image/png", Buffer = image });
+					await page.Locator("input[type=file]").SetInputFilesAsync(new FilePayload { Name = "photo.png", MimeType = "image/png", Buffer = image });
 					await page.GetByText("photo.png", new PageGetByTextOptions { Exact = true }).WaitForAsync();
 					Assert.Equal(image, await File.ReadAllBytesAsync(Path.Combine(root, "Browser folder", "photo.png")));
 					await page.GetByText("..", new PageGetByTextOptions { Exact = true }).ClickAsync();

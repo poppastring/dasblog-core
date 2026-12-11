@@ -1,0 +1,38 @@
+@{
+    ViewBag.Title = "Media";
+    Layout = "../../Themes/dasblog/_Layout.cshtml";
+}
+
+<div class="dbc-settings-heading mb-4">
+    <h1 class="mb-1">Media</h1>
+    <p class="text-body-secondary mb-0">Manage images, PDFs, and folders used by your site.</p>
+</div>
+
+<p>To copy a site-relative file URL, double-click a file or select it and choose Select file. The browser closes after copying.</p>
+<p>Deleting a file can break links in existing posts and pages.</p>
+<button type="button" class="btn btn-primary" id="open-media-browser" disabled>
+    <i class="fas fa-folder-open me-2" aria-hidden="true"></i>Open media browser
+</button>
+<p id="media-browser-error" class="text-danger mt-3" role="alert" hidden>The media browser could not be loaded. Refresh the page and try again.</p>
+
+<div hidden>
+    <form>
+        @Html.AntiForgeryToken()
+        <rich-edit name="mediaBrowser" id="media-browser-editor"></rich-edit>
+    </form>
+</div>
+
+@section Scripts {
+    <rich-edit-scripts control-id="media-browser-editor" />
+    <script>
+        document.addEventListener('DOMContentLoaded', function () {
+            var button = document.getElementById('open-media-browser');
+            if (!window.dasBlogEditor || typeof window.dasBlogOpenFileBrowser !== 'function') {
+                document.getElementById('media-browser-error').hidden = false;
+                return;
+            }
+            button.disabled = false;
+            button.addEventListener('click', window.dasBlogOpenFileBrowser);
+        });
+    </script>
+}
