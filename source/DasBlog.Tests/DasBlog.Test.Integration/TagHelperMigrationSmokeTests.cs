@@ -185,6 +185,197 @@ namespace DasBlog.Test.Integration
 				"Either the dev-skip was removed, or the test fixture is no longer running in Development.");
 		}
 
+		[SkippableFact]
+		public async Task HomePage_Anonymous_DoesNotRenderAdminQuickAccess()
+		{
+			Skip.If(AreWe.InDockerOrBuildServer);
+			await Page.GotoAsync(Server.RootUri + "/");
+
+			Assert.Equal(0, await Page.Locator("#dbc-admin-quick-access").CountAsync());
+			Assert.Equal(0, await Page.Locator("link[href*='admin-quick-access.css'], script[src*='admin-quick-access.js']").CountAsync());
+		}
+
+		[SkippableFact]
+		public async Task HomePage_Admin_QuickAccessSupportsHoverAndKeyboardWithoutBootstrap()
+		{
+			Skip.If(AreWe.InDockerOrBuildServer);
+			await LoginToSite();
+			await Page.RouteAsync("https://cdnjs.cloudflare.com/**", route => route.AbortAsync());
+			await Page.GotoAsync(Server.RootUri + "/");
+
+			var menu = Page.Locator("#dbc-admin-quick-access");
+			var toggle = menu.Locator("summary");
+			var navigation = menu.Locator("nav");
+			await Assertions.Expect(menu).ToHaveCountAsync(1);
+			await Assertions.Expect(navigation).ToBeHiddenAsync();
+			await toggle.HoverAsync();
+			await Assertions.Expect(navigation).ToBeVisibleAsync();
+			await menu.GetByRole(AriaRole.Link, new() { Name = "Themes", Exact = true }).HoverAsync();
+			await Assertions.Expect(navigation).ToBeVisibleAsync();
+			await Page.Mouse.MoveAsync(0, 0);
+			await Assertions.Expect(navigation).ToBeHiddenAsync();
+
+			await toggle.FocusAsync();
+			await toggle.PressAsync("Space");
+			await Assertions.Expect(navigation).ToBeVisibleAsync();
+			await Page.Keyboard.PressAsync("Tab");
+			await Assertions.Expect(menu.GetByRole(AriaRole.Link, new() { Name = "Create Post", Exact = true })).ToBeFocusedAsync();
+			await Page.Keyboard.PressAsync("Escape");
+			await Assertions.Expect(navigation).ToBeHiddenAsync();
+			await Assertions.Expect(toggle).ToBeFocusedAsync();
+
+			await toggle.PressAsync("Enter");
+			await Assertions.Expect(navigation).ToBeVisibleAsync();
+			await Page.Mouse.ClickAsync(0, 0);
+			await Assertions.Expect(navigation).ToBeHiddenAsync();
+			await toggle.HoverAsync();
+			await menu.GetByRole(AriaRole.Link, new() { Name = "Themes", Exact = true }).ClickAsync();
+			Assert.EndsWith("/admin/themes", Page.Url);
+		}
+
+		[SkippableFact]
+		public async Task AdminPages_ExistingDropdown_DoNotRenderQuickAccess()
+		{
+			Skip.If(AreWe.InDockerOrBuildServer);
+			await LoginToSite();
+			foreach (var path in new[] { "/admin", "/admin/settings", "/admin/post/create", "/admin/themes", "/admin/themes/edit/dasblog", "/admin/media" })
+			{
+				var response = await Page.GotoAsync(Server.RootUri + path);
+				Assert.NotNull(response);
+				Assert.Equal(200, response.Status);
+				await Assertions.Expect(Page.Locator("header .dropdown > a[data-bs-toggle='dropdown']")).ToBeVisibleAsync();
+				var html = await response.TextAsync();
+				Assert.DoesNotContain("id=\"dbc-admin-quick-access\"", html);
+				Assert.DoesNotContain("admin-quick-access.css", html);
+				Assert.DoesNotContain("admin-quick-access.js", html);
+			}
+		}
+
+		[SkippableTheory]
+		[InlineData("light")]
+		[InlineData("dark")]
+		public async Task ThemePreview_QuickAccessMatchesDropdownTypographyAndIcons(string colorMode)
+		{
+			Skip.If(AreWe.InDockerOrBuildServer);
+			await LoginToSite();
+			await Page.GotoAsync(Server.RootUri + "/admin/settings");
+			await Page.EvaluateAsync("mode => document.documentElement.setAttribute('data-bs-theme', mode)", colorMode);
+			const string readStyles = @"selector => {
+				const panel = document.querySelector(selector);
+				const linkStyle = getComputedStyle(panel.querySelector('.dropdown-item'));
+				const panelStyle = getComputedStyle(panel);
+				const properties = ['fontFamily', 'fontSize', 'fontWeight', 'lineHeight', 'color', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft'];
+				const panelProperties = ['backgroundColor', 'borderTopColor', 'borderRadius', 'paddingTop', 'paddingBottom'];
+				return [properties.map(property => linkStyle[property]), panelProperties.map(property => panelStyle[property]),
+					Array.from(panel.querySelectorAll(':scope > li > a > i')).map(icon => {
+						const style = getComputedStyle(icon, '::before');
+						return style.content + '|' + style.fontFamily;
+					})];
+			}";
+			var referenceStyles = await Page.EvaluateAsync<string[][]>(readStyles, "header .dropdown-menu");
+
+			await Page.GotoAsync(Server.RootUri + "/admin/themes/preview/dasblog");
+			await Page.EvaluateAsync("mode => document.documentElement.setAttribute('data-bs-theme', mode)", colorMode);
+			await Page.Locator("#dbc-admin-quick-access > summary").HoverAsync();
+			await Assertions.Expect(Page.Locator("#dbc-admin-quick-access nav")).ToBeVisibleAsync();
+			await Page.EvaluateAsync("async () => { await document.fonts.load('900 16px \"Font Awesome 6 Free\"'); }");
+			Assert.True(await Page.EvaluateAsync<bool>("() => document.fonts.check('900 16px \"Font Awesome 6 Free\"')"));
+			var quickStyles = await Page.EvaluateAsync<string[][]>(readStyles, "#dbc-admin-quick-access nav > ul");
+			for (var index = 0; index < referenceStyles.Length; index++)
+			{
+				Assert.Equal(referenceStyles[index], quickStyles[index]);
+			}
+			var iconsVisible = await Page.Locator("#dbc-admin-quick-access nav").EvaluateAsync<bool>(@"nav =>
+				Array.from(nav.querySelectorAll('li > a > i')).every(icon => icon.getBoundingClientRect().width > 0)");
+			Assert.True(iconsVisible, "Quick-access icons should remain visible in public-theme previews.");
+		}
+
+		[SkippableTheory]
+		[InlineData("light", false)]
+		[InlineData("dark", false)]
+		[InlineData("dark", true)]
+		public async Task HomePage_Admin_QuickAccessHoverAndFocusHaveReadableContrast(string colorMode, bool incompleteThemeColors)
+		{
+			Skip.If(AreWe.InDockerOrBuildServer);
+			await LoginToSite();
+			await Page.GotoAsync(Server.RootUri + "/");
+			await Page.EvaluateAsync("mode => document.documentElement.setAttribute('data-bs-theme', mode)", colorMode);
+			if (incompleteThemeColors)
+			{
+				await Page.EvaluateAsync(@"() => {
+					const root = document.documentElement.style;
+					root.setProperty('--bs-body-color', '#fff');
+					root.setProperty('--bs-body-bg', '#222');
+					root.setProperty('--bs-tertiary-bg', 'initial');
+				}");
+			}
+
+			var menu = Page.Locator("#dbc-admin-quick-access");
+			var toggle = menu.Locator("summary");
+			var link = menu.GetByRole(AriaRole.Link, new() { Name = "Create Post", Exact = true });
+			await toggle.HoverAsync();
+			await link.HoverAsync();
+			await AssertQuickAccessContrast(link);
+
+			await Page.Mouse.MoveAsync(0, 0);
+			await toggle.FocusAsync();
+			await toggle.PressAsync("Enter");
+			await Page.Keyboard.PressAsync("Tab");
+			await Assertions.Expect(link).ToBeFocusedAsync();
+			await AssertQuickAccessContrast(link);
+		}
+
+		private static async Task AssertQuickAccessContrast(ILocator link)
+		{
+			var ratios = await link.EvaluateAsync<double[]>(@"link => {
+				const parseColor = value => value.match(/[\d.]+/g).map(Number);
+				const luminance = channels => channels.slice(0, 3).map(value => {
+					const channel = value / 255;
+					return channel <= 0.04045 ? channel / 12.92 : Math.pow((channel + 0.055) / 1.055, 2.4);
+				}).reduce((sum, channel, index) => sum + channel * [0.2126, 0.7152, 0.0722][index], 0);
+				const style = getComputedStyle(link);
+				const surface = parseColor(getComputedStyle(link.closest('ul')).backgroundColor);
+				const background = parseColor(style.backgroundColor);
+				const alpha = background.length === 4 ? background[3] : 1;
+				const backgroundLuminance = luminance(background.slice(0, 3).map((channel, index) => channel * alpha + surface[index] * (1 - alpha)));
+				return [link, link.querySelector('i')].map(element => {
+					const foregroundLuminance = luminance(parseColor(getComputedStyle(element).color));
+					return (Math.max(foregroundLuminance, backgroundLuminance) + 0.05)
+						/ (Math.min(foregroundLuminance, backgroundLuminance) + 0.05);
+				});
+			}");
+			Assert.All(ratios, ratio => Assert.True(ratio >= 4.5, $"Expected at least 4.5:1 text/icon contrast; got {ratio:F2}:1."));
+		}
+
+		[SkippableTheory]
+		[InlineData(true)]
+		[InlineData(false)]
+		public async Task HomePage_Admin_QuickAccessSupportsTouchAndNativeFallback(bool javaScriptEnabled)
+		{
+			Skip.If(AreWe.InDockerOrBuildServer);
+			await LoginToSite();
+			await using var context = await _browser.NewContextAsync(new()
+			{
+				StorageState = await Page.Context.StorageStateAsync(),
+				HasTouch = true,
+				IsMobile = true,
+				ViewportSize = new() { Width = 390, Height = 844 },
+				JavaScriptEnabled = javaScriptEnabled
+			});
+			var page = await context.NewPageAsync();
+			await page.GotoAsync(Server.RootUri + "/");
+			var menu = page.Locator("#dbc-admin-quick-access");
+			var toggle = menu.Locator("summary");
+			await toggle.TapAsync();
+			await Assertions.Expect(menu.Locator("nav")).ToBeVisibleAsync();
+			var box = await menu.Locator("nav").BoundingBoxAsync();
+			Assert.NotNull(box);
+			Assert.InRange(box.X, 0, 390 - box.Width);
+			Assert.True(box.Y >= 0);
+			await toggle.TapAsync();
+			await Assertions.Expect(menu.Locator("nav")).ToBeHiddenAsync();
+		}
+
 		private async Task AssertMetaPropertyExists(string property, string source)
 		{
 			var count = await Page.Locator($"head meta[property='{property}']").CountAsync();
@@ -205,6 +396,7 @@ namespace DasBlog.Test.Integration
 			await Page.Locator("#EmailLogin").FillAsync("myemail@myemail.com");
 			await Page.Locator("#PasswordLogin").FillAsync("admin");
 			await Page.Locator("#LoginButton").ClickAsync();
+			await Assertions.Expect(Page).ToHaveURLAsync(Server.RootUri + "/admin/settings");
 		}
 	}
 }

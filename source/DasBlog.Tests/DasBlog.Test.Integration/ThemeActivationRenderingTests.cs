@@ -24,8 +24,8 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Controllers;
 using Microsoft.AspNetCore.Mvc.Infrastructure;
-using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.Mvc.ViewFeatures;
+using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Configuration;
@@ -110,7 +110,12 @@ namespace DasBlog.Test.Integration
 							if (context.Request.Path == "/preview-test-token" || context.Request.Path == "/admin/post/preview"
 								|| context.Request.Query.ContainsKey("theme-test-auth"))
 							{
-								context.User = new ClaimsPrincipal(new ClaimsIdentity(new[] { new Claim(ClaimTypes.Name, "test") }, "test"));
+								var claims = new List<Claim> { new Claim(ClaimTypes.Name, "test") };
+								if (context.Request.Query["theme-test-auth"] == "admin")
+								{
+									claims.Add(new Claim(ClaimTypes.Role, "admin"));
+								}
+								context.User = new ClaimsPrincipal(new ClaimsIdentity(claims, "test"));
 							}
 							if (context.Request.Path == "/preview-test-token")
 							{
@@ -172,6 +177,10 @@ namespace DasBlog.Test.Integration
 				Assert.Equal(initialTheme, monitor.CurrentValue.Theme);
 				Assert.Equal(initialTheme, XDocument.Load(paths.SiteConfigFilePath).Root.Element("Theme").Value);
 				await AssertHome(client, initialTheme, summary, "after theme preview");
+				if (theme == "dasblog")
+				{
+					await AssertMinimalThemeQuickAccess(client, server.Services.GetRequiredService<IThemeManager>());
+				}
 				using (var legacyStyle = await client.GetAsync("/lib/font-awesome/6.7.2/css/all.css?v=custom-theme"))
 				{
 					Assert.Equal(HttpStatusCode.Found, legacyStyle.StatusCode);
@@ -195,6 +204,13 @@ namespace DasBlog.Test.Integration
 
 				// No delay, polling, cache clearing, or explicit reload before the first navigation.
 				await AssertHome(client, theme, summary, "immediately after SetActive");
+				using (var adminHome = await client.GetAsync("/?theme-test-auth=admin"))
+				{
+					Assert.Equal(HttpStatusCode.OK, adminHome.StatusCode);
+					var html = await adminHome.Content.ReadAsStringAsync();
+					Assert.Contains("id=\"dbc-admin-quick-access\"", html);
+					Assert.DoesNotContain(">[Site Settings]</a>", html);
+				}
 				Assert.Equal(theme, settings.SiteConfiguration.Theme);
 				var saved = XDocument.Load(paths.SiteConfigFilePath);
 				Assert.Equal(theme, saved.Root.Element("Theme").Value);
@@ -301,11 +317,46 @@ namespace DasBlog.Test.Integration
 			Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
 		}
 
+		private static async Task AssertMinimalThemeQuickAccess(HttpClient client, IThemeManager themes)
+		{
+			const string name = "minimal-quick-access";
+			themes.CreateTheme(name, "dasblog");
+			themes.WriteFile(name, "_Layout.cshtml", "<!DOCTYPE html><html><head><title>Minimal theme</title></head><body><main>@RenderBody()</main></body></html>");
+
+			foreach (var role in new[] { "1", "admin" })
+			{
+				using var response = await client.GetAsync($"/admin/themes/preview/{name}?theme-test-auth={role}");
+				var html = await response.Content.ReadAsStringAsync();
+				Assert.True(response.StatusCode == HttpStatusCode.OK, $"Minimal theme returned {(int)response.StatusCode}: {html}");
+				Assert.DoesNotContain("bootstrap.min.css", html);
+				Assert.DoesNotContain("bootstrap.bundle.min.js", html);
+				if (role == "admin")
+				{
+					Assert.Contains("https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css", html);
+					Assert.Single(html.Split("id=\"dbc-admin-quick-access\"", StringSplitOptions.None).Skip(1));
+					Assert.Contains("/css/admin-quick-access.css", html);
+					Assert.Contains("/js/admin-quick-access.js", html);
+					Assert.Contains("href=\"/admin/settings\"", html);
+					Assert.Contains("href=\"/admin/themes\"", html);
+					Assert.Contains("href=\"/admin/media\"", html);
+					Assert.Contains("<main>", html);
+					Assert.True(html.IndexOf("</main>", StringComparison.Ordinal) < html.IndexOf("id=\"dbc-admin-quick-access\"", StringComparison.Ordinal));
+				}
+				else
+				{
+					Assert.DoesNotContain("dbc-admin-quick-access", html);
+					Assert.DoesNotContain("admin-quick-access.css", html);
+					Assert.DoesNotContain("admin-quick-access.js", html);
+					Assert.DoesNotContain("font-awesome", html);
+				}
+			}
+		}
+
 		private static async Task AssertPreview(HttpClient client, bool summary)
 		{
-			using var tokenResponse = await client.GetAsync("/preview-test-token");
+			using var tokenResponse = await client.GetAsync("/preview-test-token?theme-test-auth=admin");
 			var token = await tokenResponse.Content.ReadAsStringAsync();
-			using var request = new HttpRequestMessage(HttpMethod.Post, "/admin/post/preview");
+			using var request = new HttpRequestMessage(HttpMethod.Post, "/admin/post/preview?theme-test-auth=admin");
 			request.Headers.Add("Cookie", tokenResponse.Headers.GetValues("Set-Cookie").First().Split(';')[0]);
 			request.Content = new FormUrlEncodedContent(new Dictionary<string, string>
 			{
@@ -321,6 +372,7 @@ namespace DasBlog.Test.Integration
 			Assert.True(response.StatusCode == HttpStatusCode.OK, $"Preview returned {(int)response.StatusCode}: {html}");
 			Assert.Contains("UNSAVED", html);
 			Assert.Contains("Preview - unsaved changes", html);
+			Assert.Contains("id=\"dbc-admin-quick-access\"", html);
 			Assert.DoesNotContain("Add a comment", html);
 			if (summary)
 			{

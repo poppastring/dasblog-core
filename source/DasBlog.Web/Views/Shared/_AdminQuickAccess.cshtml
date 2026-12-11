@@ -1,0 +1,13 @@
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css" integrity="sha384-nRgPTkuX86pH8yjPJUAFuASXQSSl2/bBUiNV47vSYpKFxHJhbcrGnmlYpYJMeD7a" crossorigin="anonymous" />
+<link rel="stylesheet" href="~/css/admin-quick-access.css" asp-append-version="true" />
+<details id="dbc-admin-quick-access">
+	<summary>Admin</summary>
+	<nav aria-label="Admin quick access">
+		<ul>
+			<partial name="~/Views/Shared/_AdminNavigationLinks.cshtml" />
+			<li><hr class="dropdown-divider"></li>
+			<li><a class="dropdown-item" asp-area="" asp-controller="account" asp-action="logout"><i class="fas fa-sign-out-alt me-2" aria-hidden="true"></i>Log out</a></li>
+		</ul>
+	</nav>
+</details>
+<script src="~/js/admin-quick-access.js" asp-append-version="true" defer></script>
