@@ -13,14 +13,16 @@ namespace DasBlog.Test.Integration
 	public class ImageBrowserUiTests
 	{
 		[SkippableTheory]
-		[InlineData(200, false)]
-		[InlineData(200, true)]
-		[InlineData(400, false)]
-		[InlineData(401, false)]
-		[InlineData(422, false)]
-		[InlineData(413, false)]
-		[InlineData(502, false)]
-		public async Task AddFolder_ServerResponse_ShowsSuccessOrHelpfulError(int status, bool nested)
+		[InlineData(200, false, false, false)]
+		[InlineData(200, true, false, false)]
+		[InlineData(200, false, true, false)]
+		[InlineData(200, false, true, true)]
+		[InlineData(400, false, false, false)]
+		[InlineData(401, false, false, false)]
+		[InlineData(422, false, false, false)]
+		[InlineData(413, false, false, false)]
+		[InlineData(502, false, false, false)]
+		public async Task AddFolder_ServerResponse_ShowsSuccessOrHelpfulError(int status, bool nested, bool standalone, bool selectWithToolbar)
 		{
 			Skip.If(AreWe.InDockerOrBuildServer);
 			using var playwright = await Playwright.CreateAsync();
@@ -59,6 +61,12 @@ namespace DasBlog.Test.Integration
 						? new RouteFulfillOptions { ContentType = "application/json", Body = "{\"success\":true,\"data\":{\"code\":220}}" }
 						: new RouteFulfillOptions { Status = status, ContentType = "text/html", Body = "<!DOCTYPE html><title>Error</title>" });
 				}
+				else if (route.Request.Url.Contains("/api/image/delete"))
+				{
+					Assert.Contains("__RequestVerificationToken=test-token", route.Request.PostData);
+					uploaded = false;
+					await route.FulfillAsync(new RouteFulfillOptions { ContentType = "application/json", Body = "{\"success\":true,\"message\":\"File deleted\"}" });
+				}
 				else if (route.Request.Url.Contains("/api/image/list"))
 				{
 					var inNestedFolder = Uri.UnescapeDataString(route.Request.Url).Contains("Open-Live-Writer");
@@ -74,15 +82,22 @@ namespace DasBlog.Test.Integration
 				}
 				else
 				{
-					await route.FulfillAsync(new RouteFulfillOptions { ContentType = "text/html", Body = "<form><textarea id='editor'></textarea><input name='__RequestVerificationToken' value='test-token'></form>" });
+					var editor = "<form><textarea id='editor'></textarea><input name='__RequestVerificationToken' value='test-token'></form>";
+					var html = standalone ? "<button id='open-media-browser'>Open media browser</button><div hidden>" + editor + "</div>" : editor;
+					await route.FulfillAsync(new RouteFulfillOptions { ContentType = "text/html", Body = html });
 				}
 			};
 			await page.RouteAsync("http://image-test.local/**", routeHandler);
 			await page.RouteAsync("http://configured-site.local/**", routeHandler);
 			await page.GotoAsync("http://image-test.local/");
-			await page.AddScriptTagAsync(new PageAddScriptTagOptions { Url = "https://cdn.jsdelivr.net/npm/jodit@4/es2021/jodit.min.js" });
+			await page.AddScriptTagAsync(new PageAddScriptTagOptions { Url = "https://cdn.jsdelivr.net/npm/jodit@4.19.10/es2021/jodit.min.js" });
 			await InitializeEditorAsync(page);
-			await page.EvaluateAsync("() => { window.dasBlogEditor.filebrowser.open(); }");
+			if (standalone)
+			{
+				await page.EvaluateAsync("() => document.getElementById('open-media-browser').addEventListener('click', window.dasBlogOpenFileBrowser)");
+				await page.Locator("#open-media-browser").ClickAsync();
+			}
+			else await page.EvaluateAsync("() => { window.dasBlogEditor.filebrowser.open(); }");
 			if (nested)
 			{
 				await page.GetByText("Open-Live-Writer", new PageGetByTextOptions { Exact = true }).DblClickAsync();
@@ -108,19 +123,44 @@ namespace DasBlog.Test.Integration
 				if (uploaded)
 				{
 					await page.GetByText("photo.png", new PageGetByTextOptions { Exact = true }).WaitForAsync();
-					await page.EvaluateAsync("() => window.dasBlogEditor.filebrowser.close()");
-					await page.RunAndWaitForResponseAsync(
-						() => page.EvaluateAsync("() => { const transfer = new DataTransfer(); transfer.items.add(new File([new Uint8Array([1])], 'photo.png', {type: 'image/png'})); window.dasBlogEditor.editor.dispatchEvent(new DragEvent('drop', {bubbles: true, cancelable: true, dataTransfer: transfer})); }"),
-						response => response.Url.Contains("/api/image/upload"));
-					await page.Locator(".jodit-wysiwyg figure img[src='/content/binary/New-folder/photo.png']").WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Attached });
-					Assert.Contains("/content/binary/New-folder/photo.png", await page.EvaluateAsync<string>("() => window.dasBlogEditor.value"));
+					if (standalone)
+					{
+						await page.EvaluateAsync("() => Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: value => { window.copiedUrl = value; return Promise.resolve(); } } })");
+						if (selectWithToolbar)
+						{
+							await page.GetByText("photo.png", new PageGetByTextOptions { Exact = true }).ClickAsync();
+							await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Select file", Exact = true }).ClickAsync();
+						}
+						else await page.GetByText("photo.png", new PageGetByTextOptions { Exact = true }).DblClickAsync();
+						await page.WaitForFunctionAsync("() => !!window.copiedUrl");
+						Assert.Equal("/content/binary/New-folder/photo.png", await page.EvaluateAsync<string>("() => window.copiedUrl"));
+						await page.Locator("#open-media-browser").ClickAsync();
+						await page.RunAndWaitForResponseAsync(
+							() => page.GetByText("New-folder", new PageGetByTextOptions { Exact = true }).DblClickAsync(),
+							response => response.Url.Contains("/api/image/list") && Uri.UnescapeDataString(response.Url).Contains("New-folder"));
+						await page.GetByText("photo.png", new PageGetByTextOptions { Exact = true }).ClickAsync();
+						await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Remove file", Exact = true }).ClickAsync();
+						await page.RunAndWaitForResponseAsync(
+							() => page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Yes", Exact = true }).ClickAsync(),
+							response => response.Url.Contains("/api/image/delete"));
+						await page.GetByText("photo.png", new PageGetByTextOptions { Exact = true }).WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Detached });
+					}
+					else
+					{
+						await page.EvaluateAsync("() => window.dasBlogEditor.filebrowser.close()");
+						await page.RunAndWaitForResponseAsync(
+							() => page.EvaluateAsync("() => { const transfer = new DataTransfer(); transfer.items.add(new File([new Uint8Array([1])], 'photo.png', {type: 'image/png'})); window.dasBlogEditor.editor.dispatchEvent(new DragEvent('drop', {bubbles: true, cancelable: true, dataTransfer: transfer})); }"),
+							response => response.Url.Contains("/api/image/upload"));
+						await page.Locator(".jodit-wysiwyg figure img[src='/content/binary/New-folder/photo.png']").WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Attached });
+						Assert.Contains("/content/binary/New-folder/photo.png", await page.EvaluateAsync<string>("() => window.dasBlogEditor.value"));
+					}
 				}
 				else
 				{
 					var message = status switch
 					{
 						413 => "The upload exceeds the server size limit. Try a smaller image.",
-						502 => "Image upload failed (HTTP 502). Refresh the page and try again.",
+						502 => "File upload failed (HTTP 502). Refresh the page and try again.",
 						_ => "The upload directory is not writable."
 					};
 					await page.GetByText(message).WaitForAsync();
@@ -170,7 +210,7 @@ namespace DasBlog.Test.Integration
 				}
 			});
 			await page.GotoAsync("http://image-test.local/");
-			await page.AddScriptTagAsync(new PageAddScriptTagOptions { Url = "https://cdn.jsdelivr.net/npm/jodit@4/es2021/jodit.min.js" });
+			await page.AddScriptTagAsync(new PageAddScriptTagOptions { Url = "https://cdn.jsdelivr.net/npm/jodit@4.19.10/es2021/jodit.min.js" });
 			await page.EvaluateAsync("() => { const previous = Jodit.make('#editor'); previous.filebrowser.storage.set('currentPath', '/deleted-folder/').set('currentSource', 'default'); previous.destruct(); }");
 			await InitializeEditorAsync(page);
 			Assert.Equal(string.Empty, await page.EvaluateAsync<string>("() => window.dasBlogEditor.filebrowser.state.currentPath"));

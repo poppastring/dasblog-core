@@ -335,6 +335,7 @@ namespace DasBlog.Web.TagHelpers.RichEdit
 					// Expose the editor so other UI (e.g. the hero image picker)
 					// can reuse Jodit's filebrowser and read the live editor value.
 					window.dasBlogEditor = editor;
+					window.dasBlogOpenFileBrowser = function() {{ openFileUrlBrowser(editor); }};
 					var ta = document.getElementById('{tagHelper.ControlId}');
 					if (ta) {{ ta.jodit = editor; }}
 				}});

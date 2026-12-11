@@ -131,6 +131,20 @@ namespace DasBlog.Test.Integration
 					.ActionDescriptors.Items.OfType<ControllerActionDescriptor>(), action => action.ActionName == "PreviewTheme");
 				Assert.Equal(typeof(ThemesController), previewAction.ControllerTypeInfo.AsType());
 				Assert.Equal("admin/themes/preview/{name}", previewAction.AttributeRouteInfo.Template.TrimStart('/'));
+				if (theme == "darkly" && !summary)
+				{
+					using var anonymousMedia = await client.GetAsync("/admin/media");
+					Assert.Equal(HttpStatusCode.Redirect, anonymousMedia.StatusCode);
+					using var media = await client.GetAsync("/admin/media?theme-test-auth=1");
+					Assert.Equal(HttpStatusCode.OK, media.StatusCode);
+					Assert.Contains("noindex, nofollow", media.Headers.GetValues("X-Robots-Tag"));
+					var mediaHtml = await media.Content.ReadAsStringAsync();
+					Assert.Contains("href=\"/admin/media\"", mediaHtml);
+					Assert.Contains("id=\"open-media-browser\"", mediaHtml);
+					Assert.DoesNotContain("id=\"copy-media-url\"", mediaHtml);
+					Assert.Contains("button.addEventListener('click', window.dasBlogOpenFileBrowser)", mediaHtml);
+					Assert.Contains("name=\"__RequestVerificationToken\"", mediaHtml);
+				}
 				var monitor = server.Services.GetRequiredService<IOptionsMonitor<SiteConfig>>();
 				var settings = server.Services.GetRequiredService<IDasBlogSettings>();
 				Assert.Equal(initialTheme, monitor.CurrentValue.Theme);
