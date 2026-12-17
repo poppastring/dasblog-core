@@ -61,6 +61,9 @@ Projects under `source/`:
 - Keep controllers thin; put logic in `DasBlog.Managers` or `DasBlog.Services`.
 - Don't introduce a database, ORM, or external state store. Persistence is XML
   on disk by design.
+- For user-configurable features, inspect and use the existing admin settings UI.
+  Do not require manual configuration-file edits unless explicitly requested.
+  Test loading and saving the setting through that workflow.
 
 ## Don't-touch zones
 

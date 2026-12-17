@@ -127,6 +127,10 @@ namespace DasBlog.Web.Models.AdminViewModels
 		[Description("Show archive, category, comments, and feed features. Leave enabled for normal blog behavior.")]
 		public bool EnableBlogFeatures { get; set; }
 
+		[DisplayName("Link hashtags to categories")]
+		[Description("Turn hashtags in post text into category links without assigning categories to the post.")]
+		public bool EnableRewritingHashtagsToCategoryLinks { get; set; }
+
 		[DisplayName("Enable comments")]
 		[Description("Allow comments on your blog posts")]
 		public bool EnableComments { get; set; }
