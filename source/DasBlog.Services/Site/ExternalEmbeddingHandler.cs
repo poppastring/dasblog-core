@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Linq;
+using System.Net;
 using System.Net.Http;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
@@ -23,6 +24,7 @@ namespace DasBlog.Services.Site
 		private readonly IMemoryCache memoryCache;
 		private readonly ILogger logger;
 		private static XmlSerializer xmlOEmbedSerializer = new XmlSerializer(typeof(OEmbed));
+		private static readonly Regex hashtagPattern = new Regex(@"(?<url>(?:https?://|www\.)[^\s<>]+)|(?<![\p{L}\p{M}\p{N}_&#/])#(?<tag>(?=[\p{L}\p{M}\p{N}_]*\p{L})[\p{L}\p{M}\p{N}_]+)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
 		HttpClient client;
 		public ExternalEmbeddingHandler(IDasBlogSettings dasBlogSettings, IMemoryCache memoryCache, ILogger<IExternalEmbeddingHandler> logger)
@@ -33,18 +35,39 @@ namespace DasBlog.Services.Site
 			this.logger = logger;
 		}
 
-#pragma warning disable CS1998
-		public async Task<string> InjectCategoryLinksAsync(string content)
-#pragma warning restore CS1998
+		public Task<string> InjectCategoryLinksAsync(string content)
 		{
-			if (dasBlogSettings.SiteConfiguration.EnableRewritingHashtagsToCategoryLinks)
+			if (!dasBlogSettings.SiteConfiguration.EnableRewritingHashtagsToCategoryLinks || string.IsNullOrEmpty(content))
 			{
-				return Regex.Replace(content, @"(?<!=['""])#(\w+)", $"<a href=\"{dasBlogSettings.RelativeToRoot("category/")}$1\">#$1 </a>");
+				return Task.FromResult(content);
 			}
-			else
+
+			var document = new HtmlDocument();
+			document.LoadHtml(content);
+			var nodes = document.DocumentNode.SelectNodes("//text()[not(ancestor::a or ancestor::code or ancestor::pre or ancestor::script or ancestor::style or ancestor::textarea)]");
+			if (nodes == null)
 			{
-				return content;
+				return Task.FromResult(content);
 			}
+
+			foreach (var node in nodes.Reverse())
+			{
+				foreach (Match match in hashtagPattern.Matches(node.OuterHtml).Cast<Match>().Reverse())
+				{
+					if (!match.Groups["tag"].Success)
+					{
+						continue;
+					}
+
+					var category = dasBlogSettings.CompressTitle(match.Groups["tag"].Value);
+					var url = WebUtility.HtmlEncode(dasBlogSettings.GetCategoryViewUrl(category));
+					var index = node.StreamPosition + match.Index;
+					content = content.Insert(index + match.Length, "</a>");
+					content = content.Insert(index, $"<a href=\"{url}\">");
+				}
+			}
+
+			return Task.FromResult(content);
 		}
 
 		public static bool IsWildCardUrlMatch(string pattern, string text)

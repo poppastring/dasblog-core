@@ -485,6 +485,31 @@ namespace DasBlog.Test.Integration
 		}
 
 		[SkippableFact(typeof(PlaywrightException))]
+		public async Task AdminSettings_HashtagLinksSetting_ShowsCurrentValue()
+		{
+			Skip.If(AreWe.InDockerOrBuildServer, "In Docker!");
+
+			var siteConfig = Server.HostServices.GetRequiredService<IOptionsMonitor<SiteConfig>>();
+			var originalValue = siteConfig.CurrentValue.EnableRewritingHashtagsToCategoryLinks;
+			try
+			{
+				siteConfig.CurrentValue.EnableRewritingHashtagsToCategoryLinks = true;
+				await LoginToSite();
+				await Page.GotoAsync(Server.RootUri + "/admin/settings");
+				await Page.Locator("button[data-bs-target='#collapseAppearance']").ClickAsync();
+
+				var setting = Page.Locator("input[id$='EnableRewritingHashtagsToCategoryLinks']");
+				Assert.True(await setting.IsCheckedAsync());
+				await setting.UncheckAsync();
+				Assert.False(await setting.IsCheckedAsync());
+			}
+			finally
+			{
+				siteConfig.CurrentValue.EnableRewritingHashtagsToCategoryLinks = originalValue;
+			}
+		}
+
+		[SkippableFact(typeof(PlaywrightException))]
 		public async Task NavigateToCategoryPageBadgeNavigation()
 		{
 			Skip.If(AreWe.InDockerOrBuildServer, "In Docker!");

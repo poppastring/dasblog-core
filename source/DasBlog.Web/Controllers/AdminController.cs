@@ -86,6 +86,7 @@ namespace DasBlog.Web.Controllers
 		{
 			settings.SiteConfig.NormalizeValidCommentTags();
 
+			var hashtagLinksChanged = settings.SiteConfig.EnableRewritingHashtagsToCategoryLinks != dasBlogSettings.SiteConfiguration.EnableRewritingHashtagsToCategoryLinks;
 			var effectiveSmtpPassword = string.IsNullOrEmpty(settings.SiteConfig.SmtpPassword)
 				? dasBlogSettings.SiteConfiguration.SmtpPassword
 				: settings.SiteConfig.SmtpPassword;
@@ -146,6 +147,11 @@ namespace DasBlog.Web.Controllers
 				logger.LogError(new EventDataItem(EventCodes.Error, null, "Unable to save Site Config file"));
 				settings.Posts = posts;
 				return View("Settings", settings);
+			}
+
+			if (hashtagLinksChanged)
+			{
+				memoryCache.Remove(CACHEKEY_FRONTPAGE);
 			}
 
 			if (!fileSystemBinaryManager.SaveMetaConfig(meta))

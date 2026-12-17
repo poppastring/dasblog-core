@@ -42,6 +42,25 @@ namespace DasBlog.Tests.UnitTests.Web.Controllers
 		}
 
 		[Theory]
+		[InlineData(false, true)]
+		[InlineData(true, false)]
+		[InlineData(true, true)]
+		public void Settings_HashtagLinks_RoundTripsAndClearsCachedFrontPageWhenChanged(bool existingValue, bool newValue)
+		{
+			var cache = new Mock<IMemoryCache>();
+			var controller = CreateController(new SiteConfig { EnableRewritingHashtagsToCategoryLinks = existingValue }, out var files, cache.Object);
+			var view = Assert.IsType<ViewResult>(controller.Settings());
+			var model = Assert.IsType<DasBlogSettingsViewModel>(view.Model);
+			Assert.Equal(existingValue, model.SiteConfig.EnableRewritingHashtagsToCategoryLinks);
+
+			model.SiteConfig.EnableRewritingHashtagsToCategoryLinks = newValue;
+			controller.Settings(model);
+
+			files.Verify(manager => manager.SaveSiteConfig(It.Is<SiteConfig>(saved => saved.EnableRewritingHashtagsToCategoryLinks == newValue)), Times.Once);
+			cache.Verify(value => value.Remove("CACHEKEY_FRONTPAGE"), existingValue == newValue ? Times.Never() : Times.Once());
+		}
+
+		[Theory]
 		[InlineData("smtp.sendgrid.net")]
 		[InlineData("smtp-relay.brevo.com")]
 		[InlineData("smtp.example.com")]
@@ -121,7 +140,7 @@ namespace DasBlog.Tests.UnitTests.Web.Controllers
 			return Assert.IsType<SiteConfig>(savedSiteConfig);
 		}
 
-		private static AdminController CreateController(SiteConfig existing, out Mock<IFileSystemBinaryManager> fileSystemBinaryManager)
+		private static AdminController CreateController(SiteConfig existing, out Mock<IFileSystemBinaryManager> fileSystemBinaryManager, IMemoryCache cache = null)
 		{
 			var dasBlogSettings = new Mock<IDasBlogSettings>();
 			dasBlogSettings.SetupGet(settings => settings.SiteConfiguration).Returns(existing);
@@ -148,7 +167,7 @@ namespace DasBlog.Tests.UnitTests.Web.Controllers
 				Mock.Of<ICommentManager>(),
 				Mock.Of<IHostApplicationLifetime>(),
 				Mock.Of<ILogger<AdminController>>(),
-				Mock.Of<IMemoryCache>(),
+				cache ?? Mock.Of<IMemoryCache>(),
 				Mock.Of<ISiteSecurityManager>());
 			controller.TempData = new TempDataDictionary(new DefaultHttpContext(), Mock.Of<ITempDataProvider>());
 			return controller;
