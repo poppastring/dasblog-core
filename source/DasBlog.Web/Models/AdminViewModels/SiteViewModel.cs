@@ -135,7 +135,16 @@ namespace DasBlog.Web.Models.AdminViewModels
 		[Description("Allow comments on your blog posts")]
 		public bool EnableComments { get; set; }
 
-        [DisplayName("Allow Markdown in comments")]
+		[DisplayName("Bluesky account handle")]
+		public string AtprotoAccountHandle { get; set; }
+
+		[DisplayName("Trusted ATProto PDS HTTPS origin")]
+		public string AtprotoPdsOrigin { get; set; }
+
+		[DisplayName("Show Bluesky replies (experimental)")]
+		public bool EnableBlueskyReplies { get; set; }
+
+		[DisplayName("Allow Markdown in comments")]
         [Description("Allow the use of Markdown In Comments")]
         public bool AllowMarkdownInComments { get; set; }
 
@@ -274,6 +283,19 @@ namespace DasBlog.Web.Models.AdminViewModels
 
 		public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
 		{
+			var handle = AtprotoAccountHandle?.Trim();
+			if (!string.IsNullOrEmpty(handle) && (handle.Length > 253 || !System.Text.RegularExpressions.Regex.IsMatch(handle,
+				@"\A(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\z")))
+				yield return new ValidationResult("Enter a domain handle without @, such as name.bsky.social.", new[] { nameof(AtprotoAccountHandle) });
+
+			var pds = AtprotoPdsOrigin?.Trim();
+			if (!string.IsNullOrEmpty(pds) && (!pds.StartsWith("https://", StringComparison.OrdinalIgnoreCase) ||
+				(pds.IndexOfAny(new[] { '/', '\\', '?', '#' }, 8) is var separator && separator >= 0 &&
+					(separator != pds.Length - 1 || pds[separator] != '/')) ||
+				!Uri.TryCreate(pds, UriKind.Absolute, out var uri) ||
+				uri.Scheme != Uri.UriSchemeHttps || string.IsNullOrEmpty(uri.Host) || !string.IsNullOrEmpty(uri.UserInfo) ||
+				uri.AbsolutePath != "/" || !string.IsNullOrEmpty(uri.Query) || !string.IsNullOrEmpty(uri.Fragment)))
+				yield return new ValidationResult("Enter an HTTPS origin without credentials, path, query, or fragment.", new[] { nameof(AtprotoPdsOrigin) });
 			if (MailProvider == MailProviderType.Custom)
 			{
 				yield break;

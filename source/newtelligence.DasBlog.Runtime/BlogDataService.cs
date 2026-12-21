@@ -483,7 +483,7 @@ namespace newtelligence.DasBlog.Runtime
             // unless the user is in the "admin" role.
             if ((entryResult != null)
                 && (!entryResult.IsPublic)
-                && !Thread.CurrentPrincipal.IsInRole("admin"))
+                && Thread.CurrentPrincipal?.IsInRole("admin") != true)
             {
                 entryResult = null;
             }
@@ -630,7 +630,7 @@ namespace newtelligence.DasBlog.Runtime
         // complicated because this method uses CategoryCache().
         EntryCollection IBlogDataService.GetEntriesForCategory(string categoryName, string acceptLanguages)
         {
-            CategoryCache cache = new CategoryCache();
+            CategoryCache cache = data.CategoryCache;
             cache.Ensure(data);
 
             EntryCollection entryList = new EntryCollection();
@@ -672,7 +672,7 @@ namespace newtelligence.DasBlog.Runtime
 
 		string IBlogDataService.GetCategoryTitle(string categoryurl)
 		{
-			var cache = new CategoryCache();
+			var cache = data.CategoryCache;
 			var categoryName = categoryurl;
 			cache.Ensure(data);
 
@@ -835,8 +835,13 @@ namespace newtelligence.DasBlog.Runtime
 				currentEntry.Longitude = entry.Longitude;
 				currentEntry.ImageUrl = entry.ImageUrl;
 				currentEntry.ImageAlt = entry.ImageAlt;
+				currentEntry.PublishToBluesky = entry.PublishToBluesky;
+				currentEntry.BlueskyPostUri = entry.BlueskyPostUri;
+				currentEntry.BlueskySummary = entry.BlueskySummary;
+				currentEntry.BlueskyImageUrl = entry.BlueskyImageUrl;
+				currentEntry.StandardSiteDocumentUri = entry.StandardSiteDocumentUri;
 
-                currentEntry.Crossposts.Clear();
+				currentEntry.Crossposts.Clear();
                 currentEntry.Crossposts.AddRange(entry.Crossposts);
                 currentEntry.Attachments.Clear();
                 currentEntry.Attachments.AddRange(entry.Attachments);
@@ -929,7 +934,7 @@ namespace newtelligence.DasBlog.Runtime
         CategoryCacheEntryCollection IBlogDataService.GetCategories()
         {
             CategoryCacheEntryCollection result;
-            CategoryCache cache = new CategoryCache();
+            CategoryCache cache = data.CategoryCache;
             cache.Ensure(data);
             if (Thread.CurrentPrincipal != null && Thread.CurrentPrincipal.IsInRole("admin"))
             {

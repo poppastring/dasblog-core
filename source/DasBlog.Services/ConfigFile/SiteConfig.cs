@@ -105,7 +105,10 @@ namespace DasBlog.Services.ConfigFile
         public bool SendCommentsByEmail { get; set; }
         public bool EnableBloggerApi { get; set; }
         public bool EnableBlogFeatures { get; set; }
-        public bool EnableComments { get; set; }
+		public bool EnableComments { get; set; }
+		public bool EnableBlueskyReplies { get; set; }
+		public string AtprotoAccountHandle { get; set; }
+		public string AtprotoPdsOrigin { get; set; }
         public bool AllowMarkdownInComments {get; set;}
         public bool ShowCommentCount { get; set; }
         public bool EnableStartPageCaching { get; set; }

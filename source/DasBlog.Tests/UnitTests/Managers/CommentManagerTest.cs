@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Threading;
 using System.Threading.Tasks;
 using Moq;
@@ -131,6 +131,26 @@ namespace DasBlog.Tests.UnitTests.Managers
                 SpamState = state,
                 IsPublic = true
             };
+        }
+
+        [Theory]
+        [InlineData(false, 31, CommentSaveState.Added)]
+        [InlineData(true, 31, CommentSaveState.PostCommentsDisabled)]
+        [InlineData(true, 1, CommentSaveState.Added)]
+        public async Task AddComment_CommentAgeLimit_EnforcesOnlyWhenEnabled(bool enabled, int postAgeDays, CommentSaveState expected)
+        {
+            ConfigureCommentsEnabled();
+            siteConfigMock.Object.EnableCommentDays = enabled;
+            var entry = CreateEntry();
+            entry.CreatedUtc = DateTime.UtcNow.AddDays(-postAgeDays);
+            dataServiceMock.Setup(d => d.GetEntry("post1")).Returns(entry);
+            settingsMock.Setup(s => s.FilterHtml(It.IsAny<string>())).Returns<string>(s => s);
+            var comment = CreateIncomingComment();
+
+            var result = await CreateManager().AddCommentAsync("post1", comment);
+
+            Assert.Equal(expected, result);
+            dataServiceMock.Verify(d => d.AddComment(comment), expected == CommentSaveState.Added ? Times.Once() : Times.Never());
         }
 
         [Fact]

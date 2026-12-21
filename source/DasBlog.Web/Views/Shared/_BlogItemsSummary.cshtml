@@ -9,6 +9,10 @@
     {
         post.Order = order++;
         <partial name="_BlogItemSummary" model="post" />
+        @if (ViewData["PinnedHomePost"] as bool? == true)
+        {
+            <vc:bluesky-replies post="@post" pinned-home="true" />
+        }
     }
 }
 else

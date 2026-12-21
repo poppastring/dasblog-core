@@ -37,6 +37,9 @@ namespace DasBlog.Tests.UnitTests
 		public bool EnableBloggerApi { get => throw new NotImplementedException(); set => throw new NotImplementedException(); }
 		public bool EnableBlogFeatures { get => throw new NotImplementedException(); set => throw new NotImplementedException(); }
 		public bool EnableComments { get => throw new NotImplementedException(); set => throw new NotImplementedException(); }
+		public bool EnableBlueskyReplies { get => false; set => throw new NotImplementedException(); }
+		public string AtprotoAccountHandle { get => null; set => throw new NotImplementedException(); }
+		public string AtprotoPdsOrigin { get => null; set => throw new NotImplementedException(); }
 		public bool EnableStartPageCaching { get => throw new NotImplementedException(); set => throw new NotImplementedException(); }
 		public bool EnableProgressiveFrontPageLoading { get => throw new NotImplementedException(); set => throw new NotImplementedException(); }
 		public decimal DisplayTimeZoneIndex { get => 4; set => throw new NotImplementedException(); }

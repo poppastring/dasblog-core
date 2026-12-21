@@ -49,6 +49,61 @@ namespace DasBlog.Tests.UnitTests.Controllers
 		}
 
 		[Theory]
+		[InlineData(null)]
+		[InlineData("")]
+		[InlineData("  ")]
+		public void StandardSitePublication_DisabledOrMissingUri_ReturnsNotFound(string uri)
+		{
+			var controller = CreateStandardSiteController(false, uri, "https://example.com/");
+			var enabled = CreateStandardSiteController(true, uri, "https://example.com/");
+
+			Assert.IsType<NotFoundResult>(controller.StandardSitePublication());
+			Assert.IsType<NotFoundResult>(enabled.StandardSitePublication());
+		}
+
+		[Fact]
+		public void StandardSitePublication_DisabledWithUri_ReturnsNotFound()
+		{
+			var controller = CreateStandardSiteController(false, "at://did:plc:abc/site.standard.publication/self", "https://example.com/");
+
+			Assert.IsType<NotFoundResult>(controller.StandardSitePublication());
+		}
+
+		[Fact]
+		public void StandardSitePublication_RootSite_ReturnsConfiguredUri()
+		{
+			var uri = "at://did:plc:abc/site.standard.publication/self";
+			var controller = CreateStandardSiteController(true, uri, "https://example.com/");
+
+			var result = Assert.IsType<ContentResult>(controller.StandardSitePublication());
+
+			Assert.Equal(uri, result.Content);
+			Assert.StartsWith("text/plain", result.ContentType);
+		}
+
+		[Fact]
+		public void StandardSitePublication_PathBasedSite_MatchesPublicationPath()
+		{
+			var uri = "at://did:plc:abc/site.standard.publication/self";
+			var controller = CreateStandardSiteController(true, uri, "https://example.com/blog/");
+
+			var result = Assert.IsType<ContentResult>(controller.StandardSitePublication("blog"));
+			Assert.Equal(uri, result.Content);
+			Assert.IsType<NotFoundResult>(controller.StandardSitePublication("other"));
+			Assert.IsType<NotFoundResult>(controller.StandardSitePublication("BLOG"));
+			Assert.IsType<NotFoundResult>(controller.StandardSitePublication());
+		}
+
+		[Fact]
+		public void StandardSitePublication_InvalidUri_ReturnsServerError()
+		{
+			var controller = CreateStandardSiteController(true, "at://did:plc:abc/wrong.collection/self", "https://example.com/");
+
+			var result = Assert.IsType<ObjectResult>(controller.StandardSitePublication());
+			Assert.Equal(StatusCodes.Status500InternalServerError, result.StatusCode);
+		}
+
+		[Theory]
 		[InlineData(false, false)]
 		[InlineData(false, true)]
 		[InlineData(true, false)]
@@ -97,6 +152,24 @@ namespace DasBlog.Tests.UnitTests.Controllers
 			Assert.Equal("/comments/pinned", post.Comments.CommentUrl);
 			Assert.Equal(caching, cache.TryGetValue(PostListViewModelService.FrontPageCacheKey, out _));
 			blog.Verify(manager => manager.GetFrontPagePosts(It.IsAny<string>()), Times.Never);
+		}
+
+		private static SiteController CreateStandardSiteController(bool enabled, string uri, string siteRoot)
+		{
+			var siteConfig = new Mock<ISiteConfig>();
+			siteConfig.SetupGet(config => config.Root).Returns(siteRoot);
+			var settings = new Mock<IDasBlogSettings>();
+			settings.SetupGet(value => value.SiteConfiguration).Returns(siteConfig.Object);
+			settings.SetupGet(value => value.MetaTags).Returns(new MetaTags
+			{
+				EnableStandardSitePublication = enabled,
+				StandardSitePublicationUri = uri
+			});
+
+			return new SiteController(Mock.Of<ISiteManager>(), settings.Object, Mock.Of<IPostListViewModelService>())
+			{
+				ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
+			};
 		}
 
 		private static SiteController CreateController(string siteRoot)

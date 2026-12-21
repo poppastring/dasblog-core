@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using AutoMapper;
@@ -11,12 +12,12 @@ using DasBlog.Services.ConfigFile;
 using DasBlog.Web.Models.AdminViewModels;
 using DasBlog.Web.Models.BlogViewModels;
 using DasBlog.Web.Settings;
+using Markdig;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
-using Markdig;
 using NBR = newtelligence.DasBlog.Runtime;
 
 namespace DasBlog.Web.Controllers
@@ -35,7 +36,7 @@ namespace DasBlog.Web.Controllers
 		private readonly ILogger<AdminController> logger;
 		private readonly IMemoryCache memoryCache;
 		private readonly ISiteSecurityManager siteSecurityManager;
-		private readonly List<PostViewModel> posts = [];	
+		private readonly List<PostViewModel> posts = []; 	
 
 		public AdminController(IDasBlogSettings dasBlogSettings, IMastodonSettingsResolver mastodonSettingsResolver, IFileSystemBinaryManager fileSystemBinaryManager, IMapper mapper,
 								IBlogManager blogManager, ICommentManager commentManager, IHostApplicationLifetime appLifetime, ILogger<AdminController> logger, IMemoryCache memoryCache, ISiteSecurityManager siteSecurityManager) : base(dasBlogSettings)
@@ -112,7 +113,11 @@ namespace DasBlog.Web.Controllers
 
 			var site = mapper.Map<SiteConfig>(settings.SiteConfig);
 			var meta = mapper.Map<MetaTags>(settings.MetaConfig);
+			meta.EnableStandardSitePublication = dasBlogSettings.MetaTags.EnableStandardSitePublication;
+			meta.StandardSitePublicationUri = dasBlogSettings.MetaTags.StandardSitePublicationUri;
 
+			site.AtprotoAccountHandle = string.IsNullOrWhiteSpace(site.AtprotoAccountHandle) ? string.Empty : site.AtprotoAccountHandle.Trim();
+			site.AtprotoPdsOrigin = string.IsNullOrWhiteSpace(site.AtprotoPdsOrigin) ? string.Empty : site.AtprotoPdsOrigin.Trim();
 			site.SpamBlockingService = dasBlogSettings.SiteConfiguration.SpamBlockingService;
 
 			// Preserve existing SMTP password if user didn't enter a new one
@@ -137,6 +142,11 @@ namespace DasBlog.Web.Controllers
 			meta.TwitterCreator = NormalizeTwitterHandle(meta.TwitterCreator);
 			meta.TwitterImage = string.IsNullOrWhiteSpace(meta.TwitterImage) ? string.Empty : meta.TwitterImage.Trim();
 			meta.PublisherType = MetaViewModel.NormalizePublisherType(meta.PublisherType);
+			meta.BlueskyFeedUri = meta.BlueskyFeedUri?.Trim();
+			meta.BlueskyFeedServiceDid = meta.BlueskyFeedServiceDid?.Trim();
+			meta.StandardSitePublicationUri = string.IsNullOrWhiteSpace(meta.StandardSitePublicationUri)
+				? string.Empty
+				: meta.StandardSitePublicationUri.Trim();
 
 			site.MastodonServerUrl = null;
 			site.MastodonAccount = null;

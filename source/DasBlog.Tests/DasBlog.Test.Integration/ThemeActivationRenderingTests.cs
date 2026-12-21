@@ -6,9 +6,11 @@ using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Security.Claims;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Xml.Linq;
 using DasBlog.Services;
+using DasBlog.Services.AtProto;
 using DasBlog.Services.ConfigFile;
 using DasBlog.Services.FileManagement;
 using DasBlog.Services.Site;
@@ -16,6 +18,8 @@ using DasBlog.Web;
 using DasBlog.Web.Controllers;
 using DasBlog.Web.Models.BlogViewModels;
 using DasBlog.Web.Services;
+using Duende.IdentityModel.OidcClient.DPoP;
+using idunno.AtProto.Authentication;
 using Microsoft.ApplicationInsights.Extensibility;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Builder;
@@ -32,6 +36,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using Microsoft.IdentityModel.Tokens;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -45,6 +50,130 @@ namespace DasBlog.Test.Integration
 		private readonly ITestOutputHelper output;
 
 		public ThemeActivationRenderingTests(ITestOutputHelper output) => this.output = output;
+
+		[Theory]
+		[InlineData("app.bsky.feed.post")]
+		[InlineData("site.standard.document")]
+		public async Task PublicationWorker_TemporaryRemoteFailure_RetriesWithoutDuplicateAnnouncement(string failingCollection)
+		{
+			var temporaryRoot = Path.Combine(Path.GetTempPath(), "dasblog-publication-retry-" + Guid.NewGuid().ToString("N"));
+			Directory.CreateDirectory(temporaryRoot);
+			try
+			{
+				PrepareContentRoot(FindSourceRoot(), temporaryRoot, "darkly", false);
+				using var configuration = (ConfigurationRoot)new ConfigurationBuilder()
+					.SetBasePath(temporaryRoot)
+					.AddXmlFile("Config/site.config", optional: false, reloadOnChange: false)
+					.AddXmlFile("Config/site.Development.config", optional: false, reloadOnChange: false)
+					.AddXmlFile("Config/meta.config", optional: false, reloadOnChange: false)
+					.AddInMemoryCollection(new Dictionary<string, string>
+					{
+						["Root"] = "https://example.com/",
+						["EnableStandardSitePublication"] = "true"
+					})
+					.Build();
+				var paths = new DasBlogPathResolver(temporaryRoot, "Development", configuration);
+				var fakePds = new FakeAtProtoPdsHandler { FailNextWriteCollection = failingCollection };
+				var logs = new ExceptionLoggerProvider();
+				using var server = new TestServer(new WebHostBuilder()
+					.UseContentRoot(temporaryRoot)
+					.UseWebRoot("wwwroot")
+					.UseEnvironment("Development")
+					.UseSetting(WebHostDefaults.ApplicationKey, typeof(Program).Assembly.GetName().Name)
+					.ConfigureAppConfiguration((_, builder) => builder.AddConfiguration(configuration))
+					.ConfigureServices((context, services) =>
+					{
+						services.AddDasBlogConfiguration(configuration, paths);
+						services.Configure<TelemetryConfiguration>(options => options.DisableTelemetry = true);
+						services.AddDasBlogSecurity(configuration);
+						services.AddDasBlogWebServices(configuration);
+						services.AddControllersWithViews().AddApplicationPart(typeof(HomeController).Assembly);
+						services.AddDasBlogDataServices();
+						services.AddDasBlogManagers();
+						services.AddDasBlogServices(context.HostingEnvironment);
+						services.AddHttpClient<AtProtoRepositoryClient>().ConfigurePrimaryHttpMessageHandler(() => fakePds);
+						services.AddSingleton<IAtProtoConnection, FakeAtProtoConnection>();
+						services.AddLogging(logging => logging.ClearProviders().AddProvider(logs));
+					})
+					.Configure(_ => { }));
+
+				var settings = server.Services.GetRequiredService<IDasBlogSettings>();
+				settings.SiteConfiguration.Root = "https://example.com/";
+				settings.MetaTags.EnableStandardSitePublication = true;
+				settings.MetaTags.StandardSitePublicationUri = null;
+				var meta = server.Services.GetRequiredService<IOptionsMonitor<MetaTags>>().CurrentValue;
+				meta.EnableStandardSitePublication = true;
+				meta.StandardSitePublicationUri = null;
+				var data = server.Services.GetRequiredService<newtelligence.DasBlog.Runtime.IBlogDataService>();
+				var entry = data.GetEntryForEdit(PostId);
+				entry.PublishToBluesky = true;
+				entry.ImageUrl = null;
+				entry.BlueskyPostUri = null;
+				entry.StandardSiteDocumentUri = null;
+				Assert.Equal(newtelligence.DasBlog.Runtime.EntrySaveState.Updated, data.SaveEntry(entry));
+				var originalTitle = entry.Title;
+				var originalContent = entry.Content;
+				var originalCreated = entry.CreatedUtc;
+				var originalUrl = settings.GeneratePostUrl(entry);
+
+				var queueConfiguration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string>
+				{
+					["ContentDir"] = Path.Combine(temporaryRoot, "retry-queue")
+				}).Build();
+				var queuePaths = new DasBlogPathResolver(temporaryRoot, "Development", queueConfiguration);
+				var queue = new AtprotoPublicationQueue(queuePaths, server.Services.GetRequiredService<ILogger<AtprotoPublicationQueue>>());
+				var workerLog = new RetryWorkerLogger();
+				using var worker = new AtprotoPublicationWorker(queue, server.Services.GetRequiredService<IServiceScopeFactory>(), workerLog);
+				queue.Enqueue(PostId, false);
+				try
+				{
+					await worker.StartAsync(CancellationToken.None);
+					await workerLog.Completed.Task.WaitAsync(TimeSpan.FromSeconds(30));
+				}
+				finally
+				{
+					await worker.StopAsync(CancellationToken.None);
+				}
+
+				Assert.Contains(workerLog.Entries, item => item.Level == LogLevel.Error && item.Exception is HttpRequestException &&
+					item.Message.Contains($"entry {PostId} on attempt 1; retrying", StringComparison.Ordinal));
+				var messages = logs.PublicationMessages.ToArray();
+				var startMessage = $"Starting ATProto publication for entry {PostId} (delete: False).";
+				var secondStart = Array.FindIndex(messages, 1, message => message == startMessage);
+				Assert.True(secondStart > 0);
+				var firstAttempt = messages.Take(secondStart).ToArray();
+				Assert.Contains($"Publishing Bluesky announcement for entry {PostId}.", firstAttempt);
+				if (failingCollection == "site.standard.document")
+				{
+					Assert.Contains($"Bluesky announcement written for entry {PostId}.", firstAttempt);
+					Assert.Contains($"Publishing Standard.site document for entry {PostId}.", firstAttempt);
+					Assert.DoesNotContain($"Standard.site document written for entry {PostId}.", firstAttempt);
+					Assert.True(fakePds.Updates >= 2);
+				}
+				else
+				{
+					Assert.DoesNotContain($"Bluesky announcement written for entry {PostId}.", firstAttempt);
+				}
+				Assert.Contains($"Bluesky announcement written for entry {PostId}.", messages);
+				Assert.Contains($"Standard.site document written for entry {PostId}.", messages);
+				Assert.Empty(Directory.GetFiles(Path.Combine(queuePaths.ContentFolderPath, ".atproto-publication-queue"), "*.json"));
+				Assert.Equal(3, fakePds.Creates);
+				Assert.Equal(3, fakePds.RecordCount);
+				var published = data.GetEntryForEdit(PostId);
+				Assert.Equal(originalTitle, published.Title);
+				Assert.Equal(originalContent, published.Content);
+				Assert.Equal(originalCreated, published.CreatedUtc);
+				Assert.Equal(originalUrl, settings.GeneratePostUrl(published));
+				Assert.StartsWith("at://did:plc:abc/app.bsky.feed.post/", published.BlueskyPostUri);
+				Assert.StartsWith("at://did:plc:abc/site.standard.document/", published.StandardSiteDocumentUri);
+				var document = fakePds.GetValue("site.standard.document", published.StandardSiteDocumentUri.Split('/').Last());
+				Assert.Equal(published.BlueskyPostUri, document["bskyPostRef"]["uri"].GetValue<string>());
+			}
+			finally
+			{
+				Directory.Delete(temporaryRoot, recursive: true);
+			}
+		}
 
 		[Theory]
 		[InlineData("darkly", false)]
@@ -73,8 +202,14 @@ namespace DasBlog.Test.Integration
 					.AddXmlFile("Config/site.config", optional: false, reloadOnChange: true)
 					.AddXmlFile("Config/site.Development.config", optional: false, reloadOnChange: true)
 					.AddXmlFile("Config/meta.config", optional: false, reloadOnChange: true)
+					.AddInMemoryCollection(new Dictionary<string, string>
+					{
+						["AtProto:AppPassword"] = "test-password"
+					})
 					.Build();
 				var errors = new ExceptionLoggerProvider();
+				var fakePds = new FakeAtProtoPdsHandler();
+				var fakeBluesky = new FakeBlueskyHandler();
 				var paths = new DasBlogPathResolver(temporaryRoot, "Development", configuration);
 				Assert.Equal(Path.Combine(temporaryRoot, "Config", "site.Development.config"), paths.SiteConfigFilePath);
 				Assert.StartsWith(temporaryRoot + Path.DirectorySeparatorChar, paths.ContentFolderPath);
@@ -97,6 +232,10 @@ namespace DasBlog.Test.Integration
 						services.AddDasBlogDataServices();
 						services.AddDasBlogManagers();
 						services.AddDasBlogServices(context.HostingEnvironment);
+						services.AddHttpClient<BlueskyRepliesService>().ConfigurePrimaryHttpMessageHandler(() => fakeBluesky);
+						services.AddHttpClient<AtProtoRepositoryClient>().ConfigurePrimaryHttpMessageHandler(() => fakePds);
+						services.AddSingleton<IAtProtoConnection, FakeAtProtoConnection>();
+						services.AddSingleton<IAtProtoReplyFilterProvider, FakeAtProtoReplyFilterProvider>();
 						services.AddLogging(logging => logging.ClearProviders().AddProvider(errors));
 					})
 					.Configure(app =>
@@ -153,6 +292,28 @@ namespace DasBlog.Test.Integration
 				var monitor = server.Services.GetRequiredService<IOptionsMonitor<SiteConfig>>();
 				var settings = server.Services.GetRequiredService<IDasBlogSettings>();
 				Assert.Equal(initialTheme, monitor.CurrentValue.Theme);
+				if (theme == "darkly" && !summary)
+				{
+					using var didEndpoint = await client.GetAsync("/.well-known/atproto-did");
+					Assert.Equal(HttpStatusCode.NotFound, didEndpoint.StatusCode);
+
+					settings.MetaTags.EnableStandardSitePublication = false;
+					using var disabled = await client.GetAsync("/.well-known/site.standard.publication");
+					Assert.Equal(HttpStatusCode.NotFound, disabled.StatusCode);
+
+					settings.MetaTags.EnableStandardSitePublication = true;
+					settings.MetaTags.StandardSitePublicationUri = "at://did:plc:ewvi7nxzyoun6zhxrhs64oiz/site.standard.publication/self";
+					var originalRoot = settings.SiteConfiguration.Root;
+					settings.SiteConfiguration.Root = "https://example.com/blog/";
+					using var pathResult = await client.GetAsync("/.well-known/site.standard.publication/blog");
+					Assert.Equal(HttpStatusCode.OK, pathResult.StatusCode);
+					Assert.Equal(settings.MetaTags.StandardSitePublicationUri, await pathResult.Content.ReadAsStringAsync());
+					using var wrongPath = await client.GetAsync("/.well-known/site.standard.publication/other");
+					Assert.Equal(HttpStatusCode.NotFound, wrongPath.StatusCode);
+					settings.SiteConfiguration.Root = originalRoot;
+					settings.MetaTags.EnableStandardSitePublication = false;
+					settings.MetaTags.StandardSitePublicationUri = null;
+				}
 				var cache = server.Services.GetRequiredService<IMemoryCache>();
 				foreach (var caching in new[] { false, true })
 				{
@@ -238,13 +399,302 @@ namespace DasBlog.Test.Integration
 				using var postRedirect = await client.GetAsync("/post/" + PostId);
 				Assert.Equal(HttpStatusCode.Redirect, postRedirect.StatusCode);
 				Assert.Equal("/", postRedirect.Headers.Location.OriginalString);
-				settings.SiteConfiguration.PostPinnedToHomePage = Guid.NewGuid().ToString();
+				var unpinnedId = Guid.NewGuid().ToString();
+				configuration.Providers.Last().Set("PostPinnedToHomePage", unpinnedId);
+				settings.SiteConfiguration.PostPinnedToHomePage = unpinnedId;
 				using var unpinnedPost = await client.GetAsync("/post/" + PostId);
 				Assert.Equal(HttpStatusCode.OK, unpinnedPost.StatusCode);
 				var postHtml = await unpinnedPost.Content.ReadAsStringAsync();
 				Assert.Contains("<div class=\"dbc-post-content\"><p>INTRO_MARKER", postHtml);
 				Assert.Contains("FULL_BODY_MARKER", postHtml);
+				if (theme == "darkly" && !summary)
+				{
+					var data = server.Services.GetRequiredService<newtelligence.DasBlog.Runtime.IBlogDataService>();
+					var entry = data.GetEntryForEdit(PostId);
+					var created = entry.CreatedUtc;
+					var modified = entry.ModifiedUtc;
+					entry.PublishToBluesky = true;
+					entry.BlueskyPostUri = "at://did:plc:abc/app.bsky.feed.post/root";
+					entry.StandardSiteDocumentUri = "at://did:plc:abc/site.standard.document/post-one";
+					entry.BlueskySummary = "Summary";
+					entry.BlueskyImageUrl = "https://example.com/image.jpg";
+					Assert.Equal(newtelligence.DasBlog.Runtime.EntrySaveState.Updated, data.SaveEntry(entry));
+					using (var savedEntryFile = File.OpenRead(Path.Combine(temporaryRoot, "content", "2003-07-31.dayentry.xml")))
+					{
+						var serializer = new System.Xml.Serialization.XmlSerializer(typeof(newtelligence.DasBlog.Runtime.DayEntry));
+						var day = (newtelligence.DasBlog.Runtime.DayEntry)serializer.Deserialize(savedEntryFile);
+						var reloaded = day.Entries[PostId];
+						Assert.Equal(created, reloaded.CreatedUtc);
+						Assert.Equal(modified, reloaded.ModifiedUtc);
+						Assert.True(reloaded.PublishToBluesky);
+						Assert.Equal(entry.BlueskyPostUri, reloaded.BlueskyPostUri);
+						Assert.Equal(entry.StandardSiteDocumentUri, reloaded.StandardSiteDocumentUri);
+						Assert.Equal(entry.BlueskySummary, reloaded.BlueskySummary);
+						Assert.Equal(entry.BlueskyImageUrl, reloaded.BlueskyImageUrl);
+					}
+					configuration.Providers.Last().Set("EnableStandardSitePublication", "true");
+					configuration.Providers.Last().Set("StandardSitePublicationUri", "at://did:plc:abc/site.standard.publication/self");
+					configuration.Providers.Last().Set("ShowCommentsWhenViewingEntry", "true");
+					configuration.Providers.Last().Set("EnableBlueskyReplies", "true");
+					settings.MetaTags.EnableStandardSitePublication = true;
+					settings.MetaTags.StandardSitePublicationUri = "at://did:plc:abc/site.standard.publication/self";
+					settings.SiteConfiguration.ShowCommentsWhenViewingEntry = true;
+					settings.SiteConfiguration.EnableBlueskyReplies = true;
+					using var replyPage = await client.GetAsync("/post/" + PostId);
+					var replyHtml = await replyPage.Content.ReadAsStringAsync();
+					Assert.Equal(HttpStatusCode.OK, replyPage.StatusCode);
+					Assert.Contains($"<link rel=\"site.standard.document\" href=\"{entry.StandardSiteDocumentUri}\"", replyHtml.Split("</head>")[0]);
+					Assert.Contains("alice.bsky.social", replyHtml);
+					Assert.Contains("1 direct reply on Bluesky", replyHtml);
+					Assert.Contains("SITE_NESTED_REPLY_MARKER", replyHtml);
+					Assert.Contains("alt=\"alice.bsky.social avatar\"", replyHtml);
+					Assert.Contains("https://cdn.bsky.app/nested-avatar.jpg", replyHtml);
+					Assert.Contains("uri=" + Uri.EscapeDataString(entry.BlueskyPostUri), fakeBluesky.LastRequestUri.Query);
+					Assert.Contains("&lt;script&gt;unsafe&lt;/script&gt;", replyHtml);
+					Assert.DoesNotContain("<script>unsafe</script>", replyHtml);
+
+					configuration.Providers.Last().Set("PostPinnedToHomePage", PostId);
+					settings.SiteConfiguration.PostPinnedToHomePage = PostId;
+					server.Services.GetRequiredService<IMemoryCache>().Remove(PostListViewModelService.FrontPageCacheKey);
+					foreach (var summaryMode in new[] { false, true })
+					{
+						configuration.Providers.Last().Set("ShowItemSummaryInAggregatedViews", summaryMode.ToString());
+						settings.SiteConfiguration.ShowItemSummaryInAggregatedViews = summaryMode;
+						using var pinnedPage = await client.GetAsync("/");
+						var pinnedHtml = await pinnedPage.Content.ReadAsStringAsync();
+						Assert.Contains($"<link rel=\"site.standard.document\" href=\"{entry.StandardSiteDocumentUri}\"", pinnedHtml.Split("</head>")[0]);
+						Assert.Contains("alice.bsky.social", pinnedHtml);
+					}
+					configuration.Providers.Last().Set("PostPinnedToHomePage", unpinnedId);
+					configuration.Providers.Last().Set("ShowItemSummaryInAggregatedViews", "False");
+					settings.SiteConfiguration.PostPinnedToHomePage = unpinnedId;
+					settings.SiteConfiguration.ShowItemSummaryInAggregatedViews = false;
+					server.Services.GetRequiredService<IMemoryCache>().Remove(PostListViewModelService.FrontPageCacheKey);
+
+					configuration.Providers.Last().Set("EnableBlueskyReplies", "false");
+					configuration.Providers.Last().Set("EnableStandardSitePublication", "false");
+					settings.SiteConfiguration.EnableBlueskyReplies = false;
+					settings.MetaTags.EnableStandardSitePublication = false;
+					using var disabledPage = await client.GetAsync("/post/" + PostId);
+					var disabledHtml = await disabledPage.Content.ReadAsStringAsync();
+					Assert.DoesNotContain("alice.bsky.social", disabledHtml);
+					Assert.DoesNotContain("site.standard.document", disabledHtml);
+					configuration.Providers.Last().Set("EnableStandardSitePublication", "true");
+					configuration.Providers.Last().Set("StandardSitePublicationUri", null);
+					settings.MetaTags.EnableStandardSitePublication = true;
+					settings.MetaTags.StandardSitePublicationUri = null;
+					using var noPublication = await client.GetAsync("/post/" + PostId);
+					Assert.DoesNotContain("site.standard.document", await noPublication.Content.ReadAsStringAsync());
+
+					var publish = data.GetEntryForEdit(PostId);
+					publish.BlueskyPostUri = null;
+					publish.StandardSiteDocumentUri = null;
+					publish.BlueskyImageUrl = null;
+					publish.ImageUrl = null;
+					Assert.Equal(newtelligence.DasBlog.Runtime.EntrySaveState.Updated, data.SaveEntry(publish));
+					configuration.Providers.Last().Set("Root", "https://example.com/");
+					configuration.Providers.Last().Set("AtprotoAccountHandle", "alice.bsky.social");
+					configuration.Providers.Last().Set("AtprotoPdsOrigin", "https://pds.example");
+					configuration.Providers.Last().Set("StandardSitePublicationUri", null);
+					settings.SiteConfiguration.Root = "https://example.com/";
+					settings.SiteConfiguration.AtprotoAccountHandle = "alice.bsky.social";
+					settings.SiteConfiguration.AtprotoPdsOrigin = "https://pds.example";
+					using var metadataResponse = await client.GetAsync("/atproto/oauth/client-metadata.json");
+					Assert.Equal(HttpStatusCode.OK, metadataResponse.StatusCode);
+					var metadata = System.Text.Json.Nodes.JsonNode.Parse(await metadataResponse.Content.ReadAsStringAsync());
+					Assert.Equal("https://example.com/atproto/oauth/client-metadata.json", metadata["client_id"].GetValue<string>());
+					Assert.Equal("private_key_jwt", metadata["token_endpoint_auth_method"].GetValue<string>());
+					Assert.Null(metadata["jwks"]["keys"][0]["d"]);
+					var previousFeedUri = settings.MetaTags.BlueskyFeedUri;
+					var sessionPath = Path.Combine(paths.ContentFolderPath, ".atproto", "oauth", "session.dat");
+					File.WriteAllText(sessionPath, "invalid-protected-session");
+					const string feedUri = "at://did:plc:ewvi7nxzyoun6zhxrhs64oiz/app.bsky.feed.generator/blog";
+					configuration.Providers.Last().Set("BlueskyFeedUri", feedUri);
+					settings.MetaTags.BlueskyFeedUri = feedUri;
+					using var settingsResponse = await client.GetAsync("/admin/settings?theme-test-auth=admin");
+					Assert.Equal(HttpStatusCode.OK, settingsResponse.StatusCode);
+					var settingsHtml = await settingsResponse.Content.ReadAsStringAsync();
+					Assert.Contains("The saved Bluesky connection cannot be read", settingsHtml);
+					Assert.Contains("Feed status has not been checked", settingsHtml);
+					Assert.DoesNotContain("href=\"https://bsky.app/profile/did:plc:ewvi7nxzyoun6zhxrhs64oiz/feed/blog\"", WebUtility.HtmlDecode(settingsHtml));
+					configuration.Providers.Last().Set("BlueskyFeedUri", previousFeedUri);
+					settings.MetaTags.BlueskyFeedUri = previousFeedUri;
+					File.Delete(sessionPath);
+					var metaTags = server.Services.GetRequiredService<IOptionsMonitor<MetaTags>>().CurrentValue;
+					metaTags.StandardSitePublicationUri = "at://did:plc:abc/site.standard.publication/blog";
+					var processor = server.Services.GetRequiredService<IAtprotoPublicationProcessor>();
+					await Assert.ThrowsAsync<InvalidOperationException>(() => processor.ProcessAsync(PostId, false, CancellationToken.None));
+					Assert.Equal(0, fakePds.RecordCount);
+					metaTags.StandardSitePublicationUri = null;
+					await processor.EnsureStandardSitePublicationAsync(monitor.CurrentValue, metaTags, CancellationToken.None);
+					var publicationUri = metaTags.StandardSitePublicationUri;
+					Assert.StartsWith("at://did:plc:abc/site.standard.publication/", publicationUri);
+					Assert.True(AtProtoRecordKeys.IsTid(publicationUri.Split('/').Last()));
+					Assert.Equal(publicationUri, XDocument.Load(paths.MetaConfigFilePath).Root.Element("StandardSitePublicationUri").Value);
+					Assert.Equal("https://example.com", fakePds.GetValue("site.standard.publication", publicationUri.Split('/').Last())["dasblogSiteUrl"].GetValue<string>());
+					var modifiedAfterConcurrentEdit = default(DateTime);
+					fakePds.AfterNextWrite = () =>
+					{
+						var edited = data.GetEntryForEdit(PostId);
+						edited.Description = "Concurrent description";
+						Assert.Equal(newtelligence.DasBlog.Runtime.EntrySaveState.Updated, data.SaveEntry(edited));
+						modifiedAfterConcurrentEdit = data.GetEntryForEdit(PostId).ModifiedUtc;
+					};
+					await processor.ProcessAsync(PostId, false, CancellationToken.None);
+					var published = data.GetEntryForEdit(PostId);
+					Assert.Equal("Concurrent description", published.Description);
+					Assert.Equal(created, published.CreatedUtc);
+					Assert.Equal(modifiedAfterConcurrentEdit, published.ModifiedUtc);
+					Assert.Equal(3, fakePds.RecordCount);
+					Assert.Equal(3, fakePds.Creates);
+					Assert.StartsWith("at://did:plc:abc/app.bsky.feed.post/", published.BlueskyPostUri);
+					Assert.StartsWith("at://did:plc:abc/site.standard.document/", published.StandardSiteDocumentUri);
+					var documentKey = published.StandardSiteDocumentUri.Split('/').Last();
+					var document = fakePds.GetValue("site.standard.document", documentKey);
+					Assert.Null(document["content"]);
+					Assert.Null(document["textContent"]);
+					Assert.Equal(metaTags.StandardSitePublicationUri, document["site"].GetValue<string>());
+					Assert.Equal(published.BlueskyPostUri, document["bskyPostRef"]["uri"].GetValue<string>());
+
+					published.Description = "Updated description";
+					Assert.Equal(newtelligence.DasBlog.Runtime.EntrySaveState.Updated, data.SaveEntry(published));
+					fakePds.FailNextWriteCollection = "site.standard.document";
+					errors.PublicationMessages.Clear();
+					await Assert.ThrowsAsync<HttpRequestException>(() => processor.ProcessAsync(PostId, false, CancellationToken.None));
+					Assert.Contains($"Bluesky announcement written for entry {PostId}.", errors.PublicationMessages);
+					Assert.Contains($"Publishing Standard.site document for entry {PostId}.", errors.PublicationMessages);
+					Assert.DoesNotContain($"Standard.site document written for entry {PostId}.", errors.PublicationMessages);
+					Assert.Equal(3, fakePds.RecordCount);
+					await processor.ProcessAsync(PostId, false, CancellationToken.None);
+					Assert.Contains($"Standard.site document written for entry {PostId}.", errors.PublicationMessages);
+					Assert.Equal(3, fakePds.RecordCount);
+					Assert.Equal(6, fakePds.Updates);
+					Assert.Equal("Updated description", fakePds.GetValue("site.standard.document", documentKey)["description"].GetValue<string>());
+					Assert.Equal(created, data.GetEntryForEdit(PostId).CreatedUtc);
+
+					var announcementKey = published.BlueskyPostUri.Split('/').Last();
+					var announcement = fakePds.GetValue("app.bsky.feed.post", announcementKey);
+					var ownership = announcement["dasblogEntryId"].GetValue<string>();
+					announcement["dasblogEntryId"] = "another-owner";
+					await Assert.ThrowsAsync<InvalidOperationException>(() => processor.ProcessAsync(PostId, false, CancellationToken.None));
+					Assert.Equal("another-owner", announcement["dasblogEntryId"].GetValue<string>());
+					announcement["dasblogEntryId"] = ownership;
+					using (var cancelled = new CancellationTokenSource())
+					{
+						cancelled.Cancel();
+						await Assert.ThrowsAnyAsync<OperationCanceledException>(() => processor.ProcessAsync(PostId, false, cancelled.Token));
+					}
+
+					published = data.GetEntryForEdit(PostId);
+					published.IsPublic = false;
+					Assert.Equal(newtelligence.DasBlog.Runtime.EntrySaveState.Updated, data.SaveEntry(published));
+					var originalPrincipal = Thread.CurrentPrincipal;
+					try
+					{
+						Thread.CurrentPrincipal = null;
+						await processor.ProcessAsync(PostId, false, CancellationToken.None);
+						Assert.Equal(2, fakePds.Deletes);
+						Assert.Equal(1, fakePds.RecordCount);
+						Thread.CurrentPrincipal = new ClaimsPrincipal(new ClaimsIdentity(new[] { new Claim(ClaimTypes.Role, "admin") }, "test"));
+						published = data.GetEntryForEdit(PostId);
+						published.IsPublic = true;
+						Assert.Equal(newtelligence.DasBlog.Runtime.EntrySaveState.Updated, data.SaveEntry(published));
+					}
+					finally
+					{
+						Thread.CurrentPrincipal = originalPrincipal;
+					}
+					await processor.ProcessAsync(PostId, false, CancellationToken.None);
+					Assert.Equal(3, fakePds.RecordCount);
+					await processor.ProcessAsync(PostId, true, CancellationToken.None);
+					Assert.Equal(4, fakePds.Deletes);
+					Assert.Equal(1, fakePds.RecordCount);
+
+					fakePds.AccountDid = "did:plc:abcdefghijklmnopqrstuvwx";
+					var originalSiteTitle = settings.SiteConfiguration.Title;
+					var originalSiteDescription = settings.SiteConfiguration.Description;
+					settings.SiteConfiguration.Title = "Site title default";
+					settings.SiteConfiguration.Description = "Site description default";
+					configuration.Providers.Last().Set("EnableBlueskyFeed", "true");
+					configuration.Providers.Last().Set("BlueskyFeedUri", $"at://{fakePds.AccountDid}/app.bsky.feed.generator/blog");
+					configuration.Providers.Last().Set("BlueskyFeedServiceDid", "did:web:feeds.example.com");
+					settings.MetaTags.EnableBlueskyFeed = true;
+					settings.MetaTags.BlueskyFeedUri = $"at://{fakePds.AccountDid}/app.bsky.feed.generator/blog";
+					settings.MetaTags.BlueskyFeedServiceDid = "did:web:feeds.example.com";
+					var feedPublisher = server.Services.GetRequiredService<AtProtoFeedPublisher>();
+					Assert.Equal(settings.MetaTags.BlueskyFeedUri, await feedPublisher.PublishAsync(CancellationToken.None));
+					var feed = fakePds.GetValue("app.bsky.feed.generator", "blog");
+					Assert.Equal("Site title default", feed["displayName"].GetValue<string>());
+					Assert.Equal("Site description default", feed["description"].GetValue<string>());
+					Assert.Equal("did:web:feeds.example.com", feed["did"].GetValue<string>());
+					var feedCreatedAt = feed["createdAt"].GetValue<string>();
+					settings.SiteConfiguration.Title = "Updated blog";
+					settings.SiteConfiguration.Description = "Updated description";
+					await feedPublisher.PublishAsync(CancellationToken.None);
+					feed = fakePds.GetValue("app.bsky.feed.generator", "blog");
+					Assert.Equal("Updated blog", feed["displayName"].GetValue<string>());
+					Assert.Equal("Updated description", feed["description"].GetValue<string>());
+					Assert.Equal(feedCreatedAt, feed["createdAt"].GetValue<string>());
+					settings.MetaTags.BlueskyFeedServiceDid = "did:web:other.example.com";
+					await Assert.ThrowsAsync<InvalidOperationException>(() => feedPublisher.PublishAsync(CancellationToken.None));
+					Assert.Equal(AtProtoFeedStatus.OtherService, await feedPublisher.GetStatusAsync(CancellationToken.None));
+					await Assert.ThrowsAsync<InvalidOperationException>(() => feedPublisher.DeleteAsync(CancellationToken.None));
+					Assert.Equal("did:web:feeds.example.com", fakePds.GetValue("app.bsky.feed.generator", "blog")["did"].GetValue<string>());
+					settings.MetaTags.BlueskyFeedServiceDid = "did:web:feeds.example.com";
+					configuration.Providers.Last().Set("EnableBlueskyFeed", "false");
+					settings.MetaTags.EnableBlueskyFeed = false;
+					Assert.Equal(AtProtoFeedStatus.Published, await feedPublisher.GetStatusAsync(CancellationToken.None));
+					var originalAccount = fakePds.AccountDid;
+					fakePds.AccountDid = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
+					await Assert.ThrowsAsync<InvalidOperationException>(() => feedPublisher.DeleteAsync(CancellationToken.None));
+					fakePds.AccountDid = originalAccount;
+					var repository = server.Services.GetRequiredService<AtProtoRepositoryClient>();
+					var session = await server.Services.GetRequiredService<IAtProtoConnection>().ConnectAsync(CancellationToken.None);
+					await repository.CreateRecordAsync(session, "app.bsky.feed.post", "existing", new System.Text.Json.Nodes.JsonObject { ["text"] = "Existing post" }, CancellationToken.None);
+					var tokenHeader = Base64UrlEncoder.Encode("{\"alg\":\"none\",\"typ\":\"JWT\"}");
+					var tokenPayload = Base64UrlEncoder.Encode(System.Text.Json.JsonSerializer.Serialize(new { sub = fakePds.AccountDid, exp = DateTimeOffset.UtcNow.AddHours(1).ToUnixTimeSeconds() }));
+					var oauthStore = server.Services.GetRequiredService<AtProtoOAuthStore>();
+					oauthStore.Save(new DPoPAccessCredentials(new Uri("https://pds.example"), tokenHeader + "." + tokenPayload + ".AA", "test-refresh", JsonWebKeys.CreateECDsaJson(), "test-nonce"));
+					using var feedSettings = await client.GetAsync("/admin/settings?theme-test-auth=admin");
+					var feedSettingsHtml = WebUtility.HtmlDecode(await feedSettings.Content.ReadAsStringAsync());
+					Assert.Contains("Saved feed service: <strong>Disabled</strong>", feedSettingsHtml);
+					Assert.Contains("href=\"https://bsky.app/profile/did:plc:abcdefghijklmnopqrstuvwx/feed/blog\"", feedSettingsHtml);
+					Assert.Contains("Confirm delete feed", feedSettingsHtml);
+					using var rejectedDelete = await client.PostAsync("/admin/atproto/delete-feed?theme-test-auth=admin", new FormUrlEncodedContent(new Dictionary<string, string>()));
+					Assert.Equal(HttpStatusCode.BadRequest, rejectedDelete.StatusCode);
+					using var tokenResponse = await client.GetAsync("/preview-test-token?theme-test-auth=admin");
+					var token = await tokenResponse.Content.ReadAsStringAsync();
+					using var deleteRequest = new HttpRequestMessage(HttpMethod.Post, "/admin/atproto/delete-feed?theme-test-auth=admin");
+					deleteRequest.Headers.Add("Cookie", tokenResponse.Headers.GetValues("Set-Cookie").First().Split(';')[0]);
+					deleteRequest.Content = new FormUrlEncodedContent(new Dictionary<string, string> { ["__RequestVerificationToken"] = token });
+					using var deletedResponse = await client.SendAsync(deleteRequest);
+					Assert.Equal(HttpStatusCode.Redirect, deletedResponse.StatusCode);
+					Assert.Equal(AtProtoFeedStatus.NotFound, await feedPublisher.GetStatusAsync(CancellationToken.None));
+					using var missingSettings = await client.GetAsync("/admin/settings?theme-test-auth=admin");
+					var missingSettingsHtml = WebUtility.HtmlDecode(await missingSettings.Content.ReadAsStringAsync());
+					Assert.Contains("No feed declaration exists on Bluesky", missingSettingsHtml);
+					Assert.DoesNotContain("href=\"https://bsky.app/profile/did:plc:abcdefghijklmnopqrstuvwx/feed/blog\"", missingSettingsHtml);
+					Assert.DoesNotContain("Confirm delete feed", missingSettingsHtml);
+					Assert.False(await feedPublisher.DeleteAsync(CancellationToken.None));
+					Assert.Equal(2, fakePds.RecordCount);
+					Assert.Equal("Existing post", fakePds.GetValue("app.bsky.feed.post", "existing")["text"].GetValue<string>());
+					configuration.Providers.Last().Set("EnableBlueskyFeed", "true");
+					settings.MetaTags.EnableBlueskyFeed = true;
+					await feedPublisher.PublishAsync(CancellationToken.None);
+					Assert.Equal(AtProtoFeedStatus.Published, await feedPublisher.GetStatusAsync(CancellationToken.None));
+					using var restoredSettings = await client.GetAsync("/admin/settings?theme-test-auth=admin");
+					Assert.Contains("Saved feed service: <strong>Enabled</strong>", WebUtility.HtmlDecode(await restoredSettings.Content.ReadAsStringAsync()));
+					oauthStore.Delete();
+					settings.SiteConfiguration.Root = "http://localhost/";
+					settings.SiteConfiguration.Title = originalSiteTitle;
+					settings.SiteConfiguration.Description = originalSiteDescription;
+					settings.MetaTags.EnableStandardSitePublication = false;
+				}
 				await AssertPreview(client, false);
+				if (theme == "darkly" && !summary)
+				{
+					await AssertPublishedTitleWarning(client, server.Services.GetRequiredService<newtelligence.DasBlog.Runtime.IBlogDataService>());
+				}
 				output.WriteLine($"PASS: {initialTheme} -> {theme}, summary={summary}; baseline/immediate/reloaded home=200; persisted theme and rebound options verified.");
 			}
 			finally
@@ -350,6 +800,62 @@ namespace DasBlog.Test.Integration
 					Assert.DoesNotContain("font-awesome", html);
 				}
 			}
+		}
+
+		private static async Task AssertPublishedTitleWarning(HttpClient client, newtelligence.DasBlog.Runtime.IBlogDataService data)
+		{
+			var entry = data.GetEntryForEdit(PostId);
+			using var tokenResponse = await client.GetAsync("/preview-test-token?theme-test-auth=admin");
+			var token = await tokenResponse.Content.ReadAsStringAsync();
+			using var request = new HttpRequestMessage(HttpMethod.Post, "/admin/post/edit?theme-test-auth=admin");
+			request.Headers.Add("Cookie", tokenResponse.Headers.GetValues("Set-Cookie").First().Split(';')[0]);
+			request.Content = new FormUrlEncodedContent(new Dictionary<string, string>
+			{
+				["__RequestVerificationToken"] = token,
+				["EntryId"] = PostId,
+				["Title"] = "Changed test title",
+				["Content"] = "UNSAVED_WARNING_BODY",
+				["CreatedDateTime"] = entry.CreatedUtc.ToString("o"),
+				["IsPublic"] = "true",
+				["submit"] = "Save"
+			});
+			using var response = await client.SendAsync(request);
+			var html = await response.Content.ReadAsStringAsync();
+			Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+			Assert.Contains("Confirm published post change", html);
+			Assert.Contains("Current URL:", html);
+			Assert.Contains("Proposed URL:", html);
+			Assert.Contains("value=\"ConfirmLinkChange\"", html);
+			Assert.Contains("UNSAVED_WARNING_BODY", html);
+			Assert.Equal(entry.Title, data.GetEntryForEdit(PostId).Title);
+			Assert.Equal(entry.CreatedUtc, data.GetEntryForEdit(PostId).CreatedUtc);
+
+			var created = entry.CreatedUtc;
+			var document = new HtmlAgilityPack.HtmlDocument();
+			document.LoadHtml(html);
+			var fields = new Dictionary<string, string>
+			{
+				["__RequestVerificationToken"] = token,
+				["EntryId"] = PostId,
+				["Title"] = "Changed test title",
+				["Content"] = "UNSAVED_WARNING_BODY",
+				["CreatedDateTime"] = created.ToString("o"),
+				["IsPublic"] = "true",
+				["submit"] = "ConfirmLinkChange"
+			};
+			foreach (var name in new[] { "confirmedOriginalTitle", "confirmedOriginalUrl", "confirmedNewTitle", "confirmedNewUrl" })
+			{
+				fields[name] = WebUtility.HtmlDecode(document.DocumentNode.SelectSingleNode($"//input[@name='{name}']").GetAttributeValue("value", null));
+			}
+			using var confirmRequest = new HttpRequestMessage(HttpMethod.Post, "/admin/post/edit?theme-test-auth=admin");
+			confirmRequest.Headers.Add("Cookie", tokenResponse.Headers.GetValues("Set-Cookie").First().Split(';')[0]);
+			confirmRequest.Content = new FormUrlEncodedContent(fields);
+			using var confirmed = await client.SendAsync(confirmRequest);
+			Assert.Equal(HttpStatusCode.Redirect, confirmed.StatusCode);
+			var saved = data.GetEntryForEdit(PostId);
+			Assert.Equal("Changed test title", saved.Title);
+			Assert.Equal("UNSAVED_WARNING_BODY", saved.Content);
+			Assert.Equal(created, saved.CreatedUtc);
 		}
 
 		private static async Task AssertPreview(HttpClient client, bool summary)
@@ -470,26 +976,63 @@ namespace DasBlog.Test.Integration
 			day.Save(Path.Combine(root, "content", "2003-07-31.dayentry.xml"));
 		}
 
-		// Capture exceptions from the real activation and rendering services.
+		private sealed class FakeBlueskyHandler : HttpMessageHandler
+		{
+			public Uri LastRequestUri { get; private set; }
+
+			protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+			{
+				LastRequestUri = request.RequestUri;
+				const string json = """
+					{"thread":{"$type":"app.bsky.feed.defs#threadViewPost","post":{"replyCount":1},"replies":[{"$type":"app.bsky.feed.defs#threadViewPost","post":{"uri":"at://did:plc:abc/app.bsky.feed.post/reply","author":{"did":"did:plc:abc","handle":"alice.bsky.social"},"record":{"text":"<script>unsafe</script>","createdAt":"2026-01-02T03:04:05Z"}},"replies":[{"$type":"app.bsky.feed.defs#threadViewPost","post":{"uri":"at://did:plc:abc/app.bsky.feed.post/nested-reply","author":{"did":"did:plc:abc","handle":"alice.bsky.social","avatar":"https://cdn.bsky.app/nested-avatar.jpg"},"record":{"text":"SITE_NESTED_REPLY_MARKER"}}}] }]}}
+					""";
+				return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(json) });
+			}
+		}
+
+		private sealed class RetryWorkerLogger : ILogger<AtprotoPublicationWorker>
+		{
+			public ConcurrentQueue<(LogLevel Level, string Message, Exception Exception)> Entries { get; } = new();
+			public TaskCompletionSource Completed { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+			public IDisposable BeginScope<TState>(TState state) where TState : notnull => null;
+			public bool IsEnabled(LogLevel logLevel) => true;
+			public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception exception, Func<TState, Exception, string> formatter)
+			{
+				var message = formatter(state, exception);
+				Entries.Enqueue((logLevel, message, exception));
+				if (logLevel == LogLevel.Information && message == $"ATProto publication job completed for entry {PostId}.")
+					Completed.TrySetResult();
+			}
+		}
+
+		// Capture exceptions from activation/rendering and publication diagnostics.
 		private sealed class ExceptionLoggerProvider : ILoggerProvider
 		{
 			public ConcurrentQueue<Exception> Exceptions { get; } = new ConcurrentQueue<Exception>();
-			public ILogger CreateLogger(string categoryName) => new ExceptionLogger(Exceptions);
+			public ConcurrentQueue<string> PublicationMessages { get; } = new ConcurrentQueue<string>();
+			public ILogger CreateLogger(string categoryName) => new ExceptionLogger(Exceptions,
+				categoryName == typeof(AtProtoPublicationProcessor).FullName ? PublicationMessages : null);
 			public void Dispose() { }
 
 			private sealed class ExceptionLogger : ILogger
 			{
 				private readonly ConcurrentQueue<Exception> exceptions;
-				public ExceptionLogger(ConcurrentQueue<Exception> exceptions) => this.exceptions = exceptions;
+				private readonly ConcurrentQueue<string> messages;
+				public ExceptionLogger(ConcurrentQueue<Exception> exceptions, ConcurrentQueue<string> messages)
+				{
+					this.exceptions = exceptions;
+					this.messages = messages;
+				}
 				public IDisposable BeginScope<TState>(TState state) where TState : notnull => null;
-				public bool IsEnabled(LogLevel logLevel) => logLevel >= LogLevel.Error;
+				public bool IsEnabled(LogLevel logLevel) => logLevel >= LogLevel.Error || (messages != null && logLevel >= LogLevel.Information);
 				public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception exception, Func<TState, Exception, string> formatter)
 				{
 					if (exception != null) exceptions.Enqueue(exception);
+					if (messages != null) messages.Enqueue(formatter(state, exception));
 				}
 			}
 		}
-		private static void CopyTree(string source, string destination)
+		internal static void CopyTree(string source, string destination)
 		{
 			Directory.CreateDirectory(destination);
 			foreach (var file in Directory.EnumerateFiles(source))

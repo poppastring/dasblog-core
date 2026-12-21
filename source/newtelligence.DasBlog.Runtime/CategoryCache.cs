@@ -59,11 +59,11 @@ namespace newtelligence.DasBlog.Runtime
             }
         }
 
-        private static long _changeNumber;
-        private static bool _booting = true;
-        private static CategoryCacheEntryCollection _entries;
-        private static object _entriesLock = new object();
-        private static Dictionary<string, string> _urlSafeCategories = new Dictionary<string, string>();
+        private long _changeNumber;
+        private bool _booting = true;
+        private CategoryCacheEntryCollection _entries;
+        private readonly object _entriesLock = new object();
+        private Dictionary<string, string> _urlSafeCategories = new Dictionary<string, string>();
 
         [XmlIgnore]
         public string FileName { get { return "categoryCache.xml"; } }

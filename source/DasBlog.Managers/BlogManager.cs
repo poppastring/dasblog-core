@@ -1,6 +1,7 @@
 ﻿using DasBlog.Core.Exceptions;
 using DasBlog.Managers.Interfaces;
 using DasBlog.Services.ActivityLogs;
+using DasBlog.Services.AtProto;
 using EventDataItem = DasBlog.Services.ActivityLogs.EventDataItem;
 using EventCodes = DasBlog.Services.ActivityLogs.EventCodes;
 using Microsoft.Extensions.Logging;
@@ -17,12 +18,14 @@ namespace DasBlog.Managers
 		private readonly IBlogDataService dataService;
 		private readonly ILogger logger;
 		private readonly IDasBlogSettings dasBlogSettings;
+		private readonly IAtprotoPublicationQueue publicationQueue;
 
-		public BlogManager( ILogger<BlogManager> logger, IDasBlogSettings dasBlogSettings, IBlogDataService dataService)
+		public BlogManager( ILogger<BlogManager> logger, IDasBlogSettings dasBlogSettings, IBlogDataService dataService, IAtprotoPublicationQueue publicationQueue)
 		{
 			this.dasBlogSettings = dasBlogSettings;
 			this.logger = logger;
 			this.dataService = dataService;
+			this.publicationQueue = publicationQueue;
 		}
 
 		/// <param name="dt">if non-null then the post must be dated on that date</param>
@@ -128,8 +131,13 @@ namespace DasBlog.Managers
 
 		public void DeleteEntry(string postid)
 		{
-			var entry = GetEntryForEdit(postid);
-			dataService.DeleteEntry(postid);
+			Entry entry;
+			lock (AtprotoPublicationMutationLock.SyncRoot)
+			{
+				entry = GetEntryForEdit(postid);
+				dataService.DeleteEntry(postid);
+				AtprotoPublicationNotification.Enqueue(publicationQueue, logger, postid, true, false, false);
+			}
 
 			LogEvent(EventCodes.EntryDeleted, entry);
 		}
@@ -174,8 +182,13 @@ namespace DasBlog.Managers
 				if (entry.Categories == null)
 					entry.Categories = "";
 
-				rtn = dataService.SaveEntry(entry, entry.IsPublic
-											? trackbackList : null, crosspostList);
+				lock (AtprotoPublicationMutationLock.SyncRoot)
+				{
+					rtn = dataService.SaveEntry(entry, entry.IsPublic ? trackbackList : null, crosspostList);
+					if (rtn != EntrySaveState.Failed)
+						AtprotoPublicationNotification.Enqueue(publicationQueue, logger, entry.EntryId, !entry.IsPublic,
+							entry.PublishToBluesky, dasBlogSettings.MetaTags.EnableStandardSitePublication);
+				}
 
 				//TODO: SendEmail(entry, siteConfig, logService);
 			}

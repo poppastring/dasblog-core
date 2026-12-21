@@ -1,4 +1,5 @@
-﻿using System.ComponentModel.DataAnnotations;
+﻿using System;
+using System.ComponentModel.DataAnnotations;
 using AutoMapper;
 using DasBlog.Managers.Interfaces;
 using DasBlog.Services;
@@ -41,6 +42,88 @@ namespace DasBlog.Tests.UnitTests.Web.Controllers
 			Assert.False(savedSiteConfig.EnableComments);
 		}
 
+		[Fact]
+		public void Settings_Post_PreservesStandardSitePublicationState()
+		{
+			const string publicationUri = "at://did:plc:abc/site.standard.publication/3jzfcijpj2z2a";
+			var existingMeta = new MetaTags { EnableStandardSitePublication = true, StandardSitePublicationUri = publicationUri };
+			var controller = CreateController(new SiteConfig(), out var files, meta: existingMeta);
+			var model = Assert.IsType<DasBlogSettingsViewModel>(Assert.IsType<ViewResult>(controller.Settings()).Model);
+			MetaTags persisted = null;
+			files.Setup(manager => manager.SaveMetaConfig(It.IsAny<MetaTags>())).Callback<MetaTags>(value => persisted = value).Returns(true);
+
+			controller.Settings(model);
+
+			Assert.NotNull(persisted);
+			Assert.True(persisted.EnableStandardSitePublication);
+			Assert.Equal(publicationUri, persisted.StandardSitePublicationUri);
+		}
+
+		[Fact]
+		public void Settings_BlueskyFeed_PersistsConfiguration()
+		{
+			var controller = CreateController(new SiteConfig(), out var files);
+			var model = Assert.IsType<DasBlogSettingsViewModel>(Assert.IsType<ViewResult>(controller.Settings()).Model);
+			model.MetaConfig.EnableBlueskyFeed = true;
+			model.MetaConfig.BlueskyFeedUri = " at://did:plc:ewvi7nxzyoun6zhxrhs64oiz/app.bsky.feed.generator/blog ";
+			model.MetaConfig.BlueskyFeedServiceDid = " did:web:feeds.example.com ";
+			MetaTags persisted = null;
+			files.Setup(manager => manager.SaveMetaConfig(It.IsAny<MetaTags>())).Callback<MetaTags>(value => persisted = value).Returns(true);
+			controller.Settings(model);
+			var reloaded = CreateController(new SiteConfig(), out _, meta: persisted);
+			var loaded = Assert.IsType<DasBlogSettingsViewModel>(Assert.IsType<ViewResult>(reloaded.Settings()).Model).MetaConfig;
+			Assert.True(loaded.EnableBlueskyFeed);
+			Assert.Equal("at://did:plc:ewvi7nxzyoun6zhxrhs64oiz/app.bsky.feed.generator/blog", loaded.BlueskyFeedUri);
+			Assert.Equal("did:web:feeds.example.com", loaded.BlueskyFeedServiceDid);
+		}
+
+		[Fact]
+		public void Settings_AtprotoAccount_RoundTripsNonSecretValues()
+		{
+			var controller = CreateController(new SiteConfig { AtprotoAccountHandle = "old.bsky.social", AtprotoPdsOrigin = "https://old.example" }, out var files);
+			var model = Assert.IsType<DasBlogSettingsViewModel>(Assert.IsType<ViewResult>(controller.Settings()).Model);
+			Assert.Equal("old.bsky.social", model.SiteConfig.AtprotoAccountHandle);
+			Assert.Equal("https://old.example", model.SiteConfig.AtprotoPdsOrigin);
+			model.SiteConfig.AtprotoAccountHandle = " new.bsky.social ";
+			model.SiteConfig.AtprotoPdsOrigin = " https://pds.example ";
+			SiteConfig persisted = null;
+			files.Setup(manager => manager.SaveSiteConfig(It.IsAny<SiteConfig>()))
+				.Callback<SiteConfig>(value => persisted = value)
+				.Returns(true);
+			controller.Settings(model);
+			Assert.Equal("new.bsky.social", persisted.AtprotoAccountHandle);
+			Assert.Equal("https://pds.example", persisted.AtprotoPdsOrigin);
+
+			var reloadedController = CreateController(persisted, out _);
+			var reloadedModel = Assert.IsType<DasBlogSettingsViewModel>(Assert.IsType<ViewResult>(reloadedController.Settings()).Model);
+			Assert.Equal("new.bsky.social", reloadedModel.SiteConfig.AtprotoAccountHandle);
+		}
+
+		[Theory]
+		[InlineData("https://pds.example", true)]
+		[InlineData("https://pds.example:8443/", true)]
+		[InlineData("http://pds.example", false)]
+		[InlineData("https://user:password@pds.example", false)]
+		[InlineData("https://pds.example/path", false)]
+		[InlineData("https://pds.example/a/..", false)]
+		[InlineData("https://pds.example?query=1", false)]
+		public void Settings_AtprotoPdsOrigin_RequiresHttpsOrigin(string origin, bool valid)
+		{
+			var model = new SiteViewModel { AtprotoPdsOrigin = origin };
+			var errors = model.Validate(new ValidationContext(model));
+			Assert.Equal(valid, !System.Linq.Enumerable.Any(errors, e => System.Linq.Enumerable.Contains(e.MemberNames, nameof(model.AtprotoPdsOrigin))));
+		}
+
+		[Theory]
+		[InlineData("name.bsky.social", true)]
+		[InlineData("@name.bsky.social", false)]
+		[InlineData("name.example-", false)]
+		public void Settings_AtprotoAccountHandle_ValidatesDomainHandle(string handle, bool valid)
+		{
+			var model = new SiteViewModel { AtprotoAccountHandle = handle };
+			var errors = model.Validate(new ValidationContext(model));
+			Assert.Equal(valid, !System.Linq.Enumerable.Any(errors, e => System.Linq.Enumerable.Contains(e.MemberNames, nameof(model.AtprotoAccountHandle))));
+		}
 		[Theory]
 		[InlineData(false, true)]
 		[InlineData(true, false)]
@@ -140,11 +223,11 @@ namespace DasBlog.Tests.UnitTests.Web.Controllers
 			return Assert.IsType<SiteConfig>(savedSiteConfig);
 		}
 
-		private static AdminController CreateController(SiteConfig existing, out Mock<IFileSystemBinaryManager> fileSystemBinaryManager, IMemoryCache cache = null)
+		private static AdminController CreateController(SiteConfig existing, out Mock<IFileSystemBinaryManager> fileSystemBinaryManager, IMemoryCache cache = null, MetaTags meta = null)
 		{
 			var dasBlogSettings = new Mock<IDasBlogSettings>();
 			dasBlogSettings.SetupGet(settings => settings.SiteConfiguration).Returns(existing);
-			dasBlogSettings.SetupGet(settings => settings.MetaTags).Returns(new MetaTags());
+			dasBlogSettings.SetupGet(settings => settings.MetaTags).Returns(meta ?? new MetaTags());
 
 			fileSystemBinaryManager = new Mock<IFileSystemBinaryManager>();
 			fileSystemBinaryManager.Setup(manager => manager.SaveSiteConfig(It.IsAny<SiteConfig>())).Returns(true);

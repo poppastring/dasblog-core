@@ -1,4 +1,4 @@
-#region Copyright (c) 2003, newtelligence AG. All rights reserved.
+﻿#region Copyright (c) 2003, newtelligence AG. All rights reserved.
 /*
 // Copyright (c) 2003, newtelligence AG. (http://www.newtelligence.com)
 // Original BlogX Source Code: Copyright (c) 2003, Chris Anderson (http://simplegeek.com)
@@ -49,7 +49,7 @@ namespace newtelligence.DasBlog.Runtime
     internal class EntryIdCache
     {
 
-        private EntryIdCache()
+        internal EntryIdCache()
         {
             // empty
         }
@@ -60,7 +60,7 @@ namespace newtelligence.DasBlog.Runtime
         private Dictionary<string, DateTime> compressedTitleToDate = new Dictionary<string, DateTime>(StringComparer.InvariantCultureIgnoreCase);
 
         // used for synchronisation
-        private static object entriesLock = new object();
+        private readonly object entriesLock = new object();
         private bool booting = true;
 
         // used for versioning the cache
@@ -72,10 +72,6 @@ namespace newtelligence.DasBlog.Runtime
         /// </summary>
         public long ChangeNumber { get { return changeNumber; } }
 
-        // the instance
-        private static EntryIdCache instance = new EntryIdCache();
-
-
         /// <summary>
         /// Gets the instance of the EntryIdCache.
         /// </summary>
@@ -83,12 +79,8 @@ namespace newtelligence.DasBlog.Runtime
         /// <returns>The instance.</returns>
         public static EntryIdCache GetInstance(DataManager data)
         {
-
-            //  handles the thread safe loading,
-            // can't be moved to the constructor,
-            // because a change in the 'CurrentEntryChangeCount' will force a rebuild
+            var instance = data.EntryIdCache;
             instance.Ensure(data);
-
             return instance;
         }
 

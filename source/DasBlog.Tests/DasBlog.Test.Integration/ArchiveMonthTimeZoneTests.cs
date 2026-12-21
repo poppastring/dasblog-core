@@ -72,7 +72,47 @@ namespace DasBlog.Test.Integration
 			}
 		}
 
-		private sealed record ArchiveCase(string Title, DateTime Month, DateTimeZone TimeZone, DateTime CreatedUtc);
+		[Fact]
+		public void SeparateContentRoots_KeepEntriesAndCategoriesIndependent()
+		{
+			using var first = new TemporaryContent();
+			using var second = new TemporaryContent();
+			var created = new DateTime(2026, 1, 15, 12, 0, 0, DateTimeKind.Utc);
+			first.WriteEntries(new[] { new ArchiveCase("First post", created, DateTimeZone.Utc, created, "First category") });
+			second.WriteEntries(new[] { new ArchiveCase("Second post", created, DateTimeZone.Utc, created, "Second category") });
+			var firstService = BlogDataServiceFactory.GetService(first.DirectoryPath, null);
+			var secondService = BlogDataServiceFactory.GetService(second.DirectoryPath, null);
+			try
+			{
+				var firstEntry = Assert.Single(firstService.GetEntries(false).Cast<Entry>());
+				var secondEntry = Assert.Single(secondService.GetEntries(false).Cast<Entry>());
+				Assert.Equal("First post", firstEntry.Title);
+				Assert.Equal("Second post", secondEntry.Title);
+				Assert.Equal("First post", firstService.GetEntry(firstEntry.EntryId).Title);
+				Assert.Equal("Second post", secondService.GetEntry(secondEntry.EntryId).Title);
+				Assert.Single(firstService.GetEntriesForCategory("First category", string.Empty).Cast<Entry>());
+				Assert.Single(secondService.GetEntriesForCategory("Second category", string.Empty).Cast<Entry>());
+				Assert.Empty(firstService.GetEntriesForCategory("Second category", string.Empty).Cast<Entry>());
+				Assert.Empty(secondService.GetEntriesForCategory("First category", string.Empty).Cast<Entry>());
+
+				var edited = firstService.GetEntryForEdit(firstEntry.EntryId);
+				edited.Title = "Updated first post";
+				edited.Categories = "Updated category";
+				Assert.Equal(EntrySaveState.Updated, firstService.SaveEntry(edited));
+				Assert.Equal(created, firstService.GetEntry(firstEntry.EntryId).CreatedUtc);
+				Assert.Equal("Updated first post", Assert.Single(firstService.GetEntries(false).Cast<Entry>()).Title);
+				Assert.Single(firstService.GetEntriesForCategory("Updated category", string.Empty).Cast<Entry>());
+				Assert.Equal("Second post", Assert.Single(secondService.GetEntries(false).Cast<Entry>()).Title);
+				Assert.Single(secondService.GetEntriesForCategory("Second category", string.Empty).Cast<Entry>());
+			}
+			finally
+			{
+				BlogDataServiceFactory.RemoveService(first.DirectoryPath);
+				BlogDataServiceFactory.RemoveService(second.DirectoryPath);
+			}
+		}
+
+		private sealed record ArchiveCase(string Title, DateTime Month, DateTimeZone TimeZone, DateTime CreatedUtc, string Category = "");
 
 		private sealed class TemporaryContent : IDisposable
 		{
@@ -97,6 +137,8 @@ namespace DasBlog.Test.Integration
 					entry.Initialize();
 					entry.Title = archiveCase.Title;
 					entry.CreatedUtc = archiveCase.CreatedUtc;
+					entry.Categories = archiveCase.Category;
+					entry.IsPublic = true;
 					entries.Add(entry);
 				}
 

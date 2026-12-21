@@ -2,6 +2,7 @@
 using System.ComponentModel;
 using System.ComponentModel.DataAnnotations;
 using System.Linq;
+using DasBlog.Services.ConfigFile;
 
 namespace DasBlog.Web.Models.AdminViewModels
 {
@@ -71,8 +72,22 @@ namespace DasBlog.Web.Models.AdminViewModels
 		[RegularExpression("(@)((?:[A-Za-z0-9-_]*))")]
 		public string MastodonAccount { get; set; }
 
+		[DisplayName("Enable custom Bluesky feed")]
+		public bool EnableBlueskyFeed { get; set;}
+		[DisplayName("Feed AT URI")]
+		[StringLength(2048)]
+		public string BlueskyFeedUri { get; set; }
+		[DisplayName("Feed service DID (did:web)")]
+		[StringLength(253)]
+		public string BlueskyFeedServiceDid { get; set; }
+
 		public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
 		{
+			if (EnableBlueskyFeed && !MetaTags.IsValidBlueskyFeedUri(BlueskyFeedUri?.Trim()))
+				yield return new ValidationResult("Connect a Bluesky account before enabling a custom feed.", new[] { nameof(BlueskyFeedUri) });
+			if (EnableBlueskyFeed && !MetaTags.TryGetBlueskyFeedEndpoint(BlueskyFeedServiceDid?.Trim(), out _))
+				yield return new ValidationResult("A valid public HTTPS site URL is needed to serve the feed.", new[] { nameof(BlueskyFeedServiceDid) });
+
 			if (!string.IsNullOrWhiteSpace(PublisherType)
 				&& !PublisherTypes.Any(type => string.Equals(type, PublisherType, System.StringComparison.OrdinalIgnoreCase)))
 			{

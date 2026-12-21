@@ -17,13 +17,10 @@ using System.IO;
 using System.Threading.RateLimiting;
 using System.Threading.Tasks;
 
-DasBlogPathResolver.EnsureDefaultConfigFiles(
-	Directory.GetCurrentDirectory(),
-	Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT") ?? "Production");
-
 var builder = WebApplication.CreateBuilder(args);
 
 var env = builder.Environment;
+DasBlogPathResolver.EnsureDefaultConfigFiles(env.ContentRootPath, env.EnvironmentName);
 
 var defaultSiteConfigPath = Path.Combine("Config", "site.config");
 var siteConfigPath = Path.Combine("Config", $"site.{env.EnvironmentName}.config");

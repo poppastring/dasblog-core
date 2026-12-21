@@ -62,6 +62,19 @@ namespace DasBlog.Tests.UnitTests.Web
 		}
 
 		[Fact]
+		public void ValidateModel_BlueskyFeed_AllowsDefaultNameAndDescription()
+		{
+			var model = new MetaViewModel
+			{
+				EnableBlueskyFeed = true,
+				BlueskyFeedUri = "at://did:plc:ewvi7nxzyoun6zhxrhs64oiz/app.bsky.feed.generator/dasblog-example-com",
+				BlueskyFeedServiceDid = "did:web:example.com"
+			};
+
+			Assert.Empty(ValidateModel(model));
+		}
+
+		[Fact]
 		[Trait("Category", "UnitTest")]
 		public void TwitterImage_MetadataDescribesDefaultSiteImage()
 		{
