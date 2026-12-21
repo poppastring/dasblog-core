@@ -40,7 +40,7 @@ namespace DasBlog.Web.Services
 				else
 				{
 					using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
-					pem = key.ExportPkcs8PrivateKeyPem();
+					pem = key.ExportECPrivateKeyPem();
 					WriteProtected(path, pem);
 				}
 				signingKey = OAuthClientSigningKey.FromPem(pem);

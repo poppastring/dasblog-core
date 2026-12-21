@@ -40,6 +40,10 @@ namespace DasBlog.Test.Integration
 				var protection = DataProtectionProvider.Create(keyDirectory);
 				var store = new AtProtoOAuthStore(paths, protection, new AtomicFileWriter());
 				var clientKey = store.GetSigningKey();
+				var storedKey = File.ReadAllText(Path.Combine(paths.ContentFolderPath, ".atproto", "oauth", "client-key.dat"));
+				var unprotectedKey = protection.CreateProtector("DasBlog.AtProto.OAuth.v1").Unprotect(storedKey);
+				Assert.StartsWith("-----BEGIN EC PRIVATE KEY-----", unprotectedKey);
+				Assert.DoesNotContain("PRIVATE KEY", storedKey);
 				var token = CreateToken("did:plc:abcdefghijklmnopqrstuvwx");
 				var credentials = new DPoPAccessCredentials(new Uri("https://pds.example"), token, "secret-refresh", JsonWebKeys.CreateECDsaJson(), "initial-nonce")
 				{

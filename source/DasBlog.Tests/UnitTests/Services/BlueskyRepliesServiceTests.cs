@@ -3,12 +3,15 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
+using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using DasBlog.Web.Services;
 using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Moq;
 using Xunit;
 
 namespace DasBlog.Tests.UnitTests.Services
@@ -112,6 +115,42 @@ namespace DasBlog.Tests.UnitTests.Services
 			Assert.True(result.RequiresReconnect);
 			Assert.Empty(result.Replies);
 			Assert.Equal(0, handler.Calls);
+		}
+
+		[Fact]
+		public async Task GetRepliesAsync_InvalidSigningKey_ReturnsUnavailableWithoutLoadingReplies()
+		{
+			var handler = new FakeHandler(HttpStatusCode.OK, "{}");
+			using var client = CreateClient(handler);
+			using var cache = new MemoryCache(new MemoryCacheOptions());
+			var exception = new ArgumentException("The PEM is invalid.", "pem", new CryptographicException("Key import failed."));
+			var service = CreateService(client, cache, new FakeReplyFilterProvider(exception: exception));
+
+			var result = await service.GetRepliesAsync(PostUri, CancellationToken.None);
+
+			Assert.True(result.Unavailable);
+			Assert.Empty(result.Replies);
+			Assert.Equal("https://bsky.app/profile/did:plc:abc/post/root", result.PostUrl);
+			Assert.Equal(0, handler.Calls);
+		}
+
+		[Fact]
+		public async Task GetRepliesAsync_UnexpectedFilterFailure_LogsAndReturnsUnavailable()
+		{
+			var handler = new FakeHandler(HttpStatusCode.OK, "{}");
+			using var client = CreateClient(handler);
+			using var cache = new MemoryCache(new MemoryCacheOptions());
+			var exception = new NotSupportedException("Unexpected filter error.");
+			var logger = new Mock<ILogger<BlueskyRepliesService>>();
+			var service = new BlueskyRepliesService(client, cache, new FakeReplyFilterProvider(exception: exception), logger.Object);
+
+			var result = await service.GetRepliesAsync(PostUri, CancellationToken.None);
+
+			Assert.True(result.Unavailable);
+			Assert.Empty(result.Replies);
+			Assert.Equal(0, handler.Calls);
+			Assert.Contains(logger.Invocations, invocation => invocation.Method.Name == nameof(ILogger.Log) &&
+				(LogLevel)invocation.Arguments[0] == LogLevel.Error && ReferenceEquals(exception, invocation.Arguments[3]));
 		}
 
 		[Fact]

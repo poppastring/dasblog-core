@@ -1,4 +1,5 @@
-﻿using System.Collections.Generic;
+﻿using System;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using DasBlog.Web.Services;
@@ -17,7 +18,10 @@ namespace DasBlog.Test.Integration
 
 	internal sealed class FakeAtProtoReplyFilterProvider : IAtProtoReplyFilterProvider
 	{
-		public Task<AtProtoReplyFilter> GetReplyFilterAsync(CancellationToken cancellationToken) =>
-			Task.FromResult(new AtProtoReplyFilter("did:plc:abc", new HashSet<string>()));
+		public Exception Failure { get; set; }
+
+		public Task<AtProtoReplyFilter> GetReplyFilterAsync(CancellationToken cancellationToken) => Failure == null
+			? Task.FromResult(new AtProtoReplyFilter("did:plc:abc", new HashSet<string>()))
+			: Task.FromException<AtProtoReplyFilter>(Failure);
 	}
 }

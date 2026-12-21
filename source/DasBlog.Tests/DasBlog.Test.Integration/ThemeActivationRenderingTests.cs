@@ -6,6 +6,7 @@ using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Security.Claims;
+using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Xml.Linq;
@@ -452,6 +453,19 @@ namespace DasBlog.Test.Integration
 					Assert.Contains("uri=" + Uri.EscapeDataString(entry.BlueskyPostUri), fakeBluesky.LastRequestUri.Query);
 					Assert.Contains("&lt;script&gt;unsafe&lt;/script&gt;", replyHtml);
 					Assert.DoesNotContain("<script>unsafe</script>", replyHtml);
+
+					var filterProvider = (FakeAtProtoReplyFilterProvider)server.Services.GetRequiredService<IAtProtoReplyFilterProvider>();
+					filterProvider.Failure = new ArgumentException("The PEM is invalid.", "pem", new CryptographicException("Key import failed."));
+					using (var failedReplyPage = await client.GetAsync("/post/" + PostId))
+					{
+						var failedReplyHtml = await failedReplyPage.Content.ReadAsStringAsync();
+						Assert.Equal(HttpStatusCode.OK, failedReplyPage.StatusCode);
+						Assert.Contains(PostTitle, failedReplyHtml);
+						Assert.Contains("FULL_BODY_MARKER", failedReplyHtml);
+						Assert.Contains("Bluesky replies are hidden until DasBlog can verify", failedReplyHtml);
+						Assert.DoesNotContain("SITE_NESTED_REPLY_MARKER", failedReplyHtml);
+					}
+					filterProvider.Failure = null;
 
 					configuration.Providers.Last().Set("PostPinnedToHomePage", PostId);
 					settings.SiteConfiguration.PostPinnedToHomePage = PostId;

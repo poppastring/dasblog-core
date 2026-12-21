@@ -79,7 +79,7 @@ namespace DasBlog.Web.Services
 			{
 				throw;
 			}
-			catch (Exception exception) when (exception is HttpRequestException or JsonException or InvalidOperationException or OperationCanceledException or AtProtoException or OAuthException or CredentialException or IOException or UnauthorizedAccessException or CryptographicException)
+			catch (Exception exception) when (exception is HttpRequestException or JsonException or InvalidOperationException or ArgumentException or OperationCanceledException or AtProtoException or OAuthException or CredentialException or IOException or UnauthorizedAccessException or CryptographicException)
 			{
 				logger.LogWarning(exception, "Unable to load Bluesky replies for {PostUri}", postUri);
 				var result = new BlueskyRepliesResult(postUrl, Array.Empty<BlueskyReply>(), true);
@@ -88,6 +88,12 @@ namespace DasBlog.Web.Services
 					cache.Set(cacheKey, result, FailureCacheDuration);
 				}
 				return result;
+			}
+			catch (Exception exception)
+			{
+				// Replies are optional and must not prevent the article from rendering.
+				logger.LogError(exception, "Unexpected error loading Bluesky replies for {PostUri}", postUri);
+				return new BlueskyRepliesResult(postUrl, Array.Empty<BlueskyReply>(), true);
 			}
 		}
 
