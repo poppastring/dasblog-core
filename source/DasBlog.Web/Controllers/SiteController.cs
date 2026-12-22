@@ -66,13 +66,12 @@ namespace DasBlog.Web.Controllers
 		[HttpGet("/.well-known/site.standard.publication/{*publicationPath}")]
 		public ActionResult StandardSitePublication(string publicationPath = null)
 		{
-			var meta = dasBlogSettings.MetaTags;
-			if (!meta.EnableStandardSitePublication)
+			if (!dasBlogSettings.SiteConfiguration.EnableStandardSitePublication)
 			{
 				return NotFound();
 			}
 
-			var uri = meta.StandardSitePublicationUri?.Trim();
+			var uri = dasBlogSettings.MetaTags.StandardSitePublicationUri?.Trim();
 			if (string.IsNullOrEmpty(uri))
 			{
 				return NotFound();

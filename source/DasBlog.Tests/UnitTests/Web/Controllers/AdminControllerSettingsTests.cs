@@ -46,16 +46,16 @@ namespace DasBlog.Tests.UnitTests.Web.Controllers
 		public void Settings_Post_PreservesStandardSitePublicationState()
 		{
 			const string publicationUri = "at://did:plc:abc/site.standard.publication/3jzfcijpj2z2a";
-			var existingMeta = new MetaTags { EnableStandardSitePublication = true, StandardSitePublicationUri = publicationUri };
-			var controller = CreateController(new SiteConfig(), out var files, meta: existingMeta);
+			var existingMeta = new MetaTags { StandardSitePublicationUri = publicationUri };
+			var controller = CreateController(new SiteConfig { EnableStandardSitePublication = true }, out var files, meta: existingMeta);
 			var model = Assert.IsType<DasBlogSettingsViewModel>(Assert.IsType<ViewResult>(controller.Settings()).Model);
 			MetaTags persisted = null;
 			files.Setup(manager => manager.SaveMetaConfig(It.IsAny<MetaTags>())).Callback<MetaTags>(value => persisted = value).Returns(true);
 
 			controller.Settings(model);
 
+			files.Verify(manager => manager.SaveSiteConfig(It.Is<SiteConfig>(saved => saved.EnableStandardSitePublication)), Times.Once);
 			Assert.NotNull(persisted);
-			Assert.True(persisted.EnableStandardSitePublication);
 			Assert.Equal(publicationUri, persisted.StandardSitePublicationUri);
 		}
 
@@ -64,17 +64,19 @@ namespace DasBlog.Tests.UnitTests.Web.Controllers
 		{
 			var controller = CreateController(new SiteConfig(), out var files);
 			var model = Assert.IsType<DasBlogSettingsViewModel>(Assert.IsType<ViewResult>(controller.Settings()).Model);
-			model.MetaConfig.EnableBlueskyFeed = true;
+			model.SiteConfig.EnableBlueskyFeed = true;
 			model.MetaConfig.BlueskyFeedUri = " at://did:plc:ewvi7nxzyoun6zhxrhs64oiz/app.bsky.feed.generator/blog ";
 			model.MetaConfig.BlueskyFeedServiceDid = " did:web:feeds.example.com ";
-			MetaTags persisted = null;
-			files.Setup(manager => manager.SaveMetaConfig(It.IsAny<MetaTags>())).Callback<MetaTags>(value => persisted = value).Returns(true);
+			SiteConfig persistedSite = null;
+			MetaTags persistedMeta = null;
+			files.Setup(manager => manager.SaveSiteConfig(It.IsAny<SiteConfig>())).Callback<SiteConfig>(value => persistedSite = value).Returns(true);
+			files.Setup(manager => manager.SaveMetaConfig(It.IsAny<MetaTags>())).Callback<MetaTags>(value => persistedMeta = value).Returns(true);
 			controller.Settings(model);
-			var reloaded = CreateController(new SiteConfig(), out _, meta: persisted);
-			var loaded = Assert.IsType<DasBlogSettingsViewModel>(Assert.IsType<ViewResult>(reloaded.Settings()).Model).MetaConfig;
-			Assert.True(loaded.EnableBlueskyFeed);
-			Assert.Equal("at://did:plc:ewvi7nxzyoun6zhxrhs64oiz/app.bsky.feed.generator/blog", loaded.BlueskyFeedUri);
-			Assert.Equal("did:web:feeds.example.com", loaded.BlueskyFeedServiceDid);
+			var reloaded = CreateController(persistedSite, out _, meta: persistedMeta);
+			var loaded = Assert.IsType<DasBlogSettingsViewModel>(Assert.IsType<ViewResult>(reloaded.Settings()).Model);
+			Assert.True(loaded.SiteConfig.EnableBlueskyFeed);
+			Assert.Equal("at://did:plc:ewvi7nxzyoun6zhxrhs64oiz/app.bsky.feed.generator/blog", loaded.MetaConfig.BlueskyFeedUri);
+			Assert.Equal("did:web:feeds.example.com", loaded.MetaConfig.BlueskyFeedServiceDid);
 		}
 
 		[Fact]

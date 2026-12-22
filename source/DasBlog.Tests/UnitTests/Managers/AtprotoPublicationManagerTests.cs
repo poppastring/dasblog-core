@@ -40,8 +40,8 @@ namespace DasBlog.Tests.UnitTests.Managers
 			var data = new Mock<IBlogDataService>();
 			data.Setup(d => d.SaveEntry(It.IsAny<Entry>(), It.IsAny<object[]>())).Returns(EntrySaveState.Updated);
 			var settings = new Mock<IDasBlogSettings>();
-			settings.SetupGet(s => s.SiteConfiguration).Returns(new SiteConfig());
-			settings.SetupGet(s => s.MetaTags).Returns(new MetaTags { EnableStandardSitePublication = standardSiteEnabled });
+			settings.SetupGet(s => s.SiteConfiguration).Returns(new SiteConfig { EnableStandardSitePublication = standardSiteEnabled });
+			settings.SetupGet(s => s.MetaTags).Returns(new MetaTags());
 			settings.Setup(s => s.RelativeToRoot(It.IsAny<string>())).Returns("https://example.test/post");
 			var queue = new Mock<IAtprotoPublicationQueue>();
 			var manager = new BlogManager(NullLogger<BlogManager>.Instance, settings.Object, data.Object, queue.Object);
@@ -92,8 +92,8 @@ namespace DasBlog.Tests.UnitTests.Managers
 			data.Setup(d => d.SaveEntry(It.IsAny<Entry>(), It.IsAny<object[]>())).Returns(EntrySaveState.Updated);
 			data.Setup(d => d.GetEntryForEdit("post")).Returns(() => new Entry { EntryId = "post", IsPublic = true });
 			var settings = new Mock<IDasBlogSettings>();
-			settings.SetupGet(s => s.SiteConfiguration).Returns(new SiteConfig { EnableBloggerApi = true });
-			settings.SetupGet(s => s.MetaTags).Returns(new MetaTags { EnableStandardSitePublication = true });
+			settings.SetupGet(s => s.SiteConfiguration).Returns(new SiteConfig { EnableBloggerApi = true, EnableStandardSitePublication = true });
+			settings.SetupGet(s => s.MetaTags).Returns(new MetaTags());
 			var security = new Mock<ISiteSecurityManager>();
 			security.Setup(s => s.GetUser("user")).Returns(new User { Password = "hash" });
 			security.Setup(s => s.VerifyHashedPassword("hash", "password")).Returns(true);
@@ -119,8 +119,8 @@ namespace DasBlog.Tests.UnitTests.Managers
 			data.Setup(d => d.SaveEntry(It.IsAny<Entry>(), It.IsAny<object[]>())).Returns(EntrySaveState.Updated);
 			data.Setup(d => d.GetEntryForEdit("post")).Returns(new Entry { EntryId = "post" });
 			var settings = new Mock<IDasBlogSettings>();
-			settings.SetupGet(s => s.SiteConfiguration).Returns(new SiteConfig { EnableBloggerApi = true });
-			settings.SetupGet(s => s.MetaTags).Returns(new MetaTags { EnableStandardSitePublication = true });
+			settings.SetupGet(s => s.SiteConfiguration).Returns(new SiteConfig { EnableBloggerApi = true, EnableStandardSitePublication = true });
+			settings.SetupGet(s => s.MetaTags).Returns(new MetaTags());
 			var security = new Mock<ISiteSecurityManager>();
 			security.Setup(s => s.GetUser("user")).Returns(new User { Password = "hash" });
 			security.Setup(s => s.VerifyHashedPassword("hash", "password")).Returns(true);

@@ -47,7 +47,7 @@ namespace DasBlog.Web.Services
 		{
 			ArgumentNullException.ThrowIfNull(siteConfig);
 			ArgumentNullException.ThrowIfNull(metaTags);
-			if (!metaTags.EnableStandardSitePublication)
+			if (!siteConfig.EnableStandardSitePublication)
 			{
 				throw new InvalidOperationException("Enable Standard.site publication before setting it up.");
 			}
@@ -87,7 +87,7 @@ namespace DasBlog.Web.Services
 			}
 
 			var metaTags = metaTagsMonitor.CurrentValue;
-			var standardEnabled = metaTags.EnableStandardSitePublication;
+			var standardEnabled = settings.SiteConfiguration.EnableStandardSitePublication;
 			if (!entry.PublishToBluesky && !standardEnabled)
 			{
 				return;
@@ -189,7 +189,7 @@ namespace DasBlog.Web.Services
 					update.BlueskyPostUri = announcement.Uri;
 					changed = true;
 				}
-				if (standardEnabled && settings.MetaTags.EnableStandardSitePublication && current.StandardSiteDocumentUri != documentUri)
+				if (standardEnabled && settings.SiteConfiguration.EnableStandardSitePublication && current.StandardSiteDocumentUri != documentUri)
 				{
 					update.StandardSiteDocumentUri = documentUri;
 					changed = true;
@@ -235,7 +235,6 @@ namespace DasBlog.Web.Services
 			{
 				throw new InvalidOperationException("The Standard.site publication URI must use a valid 13-character TID record key.");
 			}
-			metaTagsMonitor.CurrentValue.EnableStandardSitePublication = metaTags.EnableStandardSitePublication;
 			metaTagsMonitor.CurrentValue.StandardSitePublicationUri = publicationUri;
 			var publication = AtProtoRecordFactory.CreatePublication(site, title, description);
 			await WriteOwnedRecordAsync(session, "site.standard.publication", parts[2], publication, "dasblogSiteUrl", siteUrl, cancellationToken);

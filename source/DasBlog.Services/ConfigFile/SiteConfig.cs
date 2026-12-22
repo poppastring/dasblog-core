@@ -107,9 +107,11 @@ namespace DasBlog.Services.ConfigFile
         public bool EnableBlogFeatures { get; set; }
 		public bool EnableComments { get; set; }
 		public bool EnableBlueskyReplies { get; set; }
+		public bool EnableBlueskyFeed { get; set; }
+		public bool EnableStandardSitePublication { get; set; }
 		public string AtprotoAccountHandle { get; set; }
 		public string AtprotoPdsOrigin { get; set; }
-        public bool AllowMarkdownInComments {get; set;}
+		public bool AllowMarkdownInComments {get; set;}
         public bool ShowCommentCount { get; set; }
         public bool EnableStartPageCaching { get; set; }
         public bool EnableProgressiveFrontPageLoading { get; set; }

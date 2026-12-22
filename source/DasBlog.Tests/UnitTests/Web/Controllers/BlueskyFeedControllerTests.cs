@@ -22,7 +22,7 @@ namespace DasBlog.Tests.UnitTests.Web.Controllers
 		[Fact]
 		public void Endpoints_Disabled_ReturnNotFound()
 		{
-			var controller = Create(new MetaTags(), new EntryCollection());
+			var controller = Create(Config(), new EntryCollection(), enabled: false);
 			Assert.IsType<NotFoundResult>(controller.DidDocument());
 			Assert.IsType<NotFoundResult>(controller.Describe());
 			Assert.IsType<NotFoundResult>(controller.Skeleton(Feed, null, null));
@@ -82,24 +82,31 @@ namespace DasBlog.Tests.UnitTests.Web.Controllers
 		[Fact]
 		public void Validate_EnabledInvalidConfiguration_ReturnsErrors()
 		{
-			var model = new MetaViewModel { EnableBlueskyFeed = true, BlueskyFeedServiceDid = "did:web:example.com:path", BlueskyFeedUri = "https://example.com" };
+			var model = new DasBlogSettingsViewModel
+			{
+				SiteConfig = new SiteViewModel { EnableBlueskyFeed = true },
+				MetaConfig = new MetaViewModel { BlueskyFeedServiceDid = "did:web:example.com:path", BlueskyFeedUri = "https://example.com" }
+			};
 			var errors = model.Validate(new ValidationContext(model)).ToArray();
 			Assert.Equal(2, errors.Length);
-			Assert.Contains(errors, error => error.MemberNames.Contains(nameof(MetaViewModel.BlueskyFeedUri)));
-			Assert.Contains(errors, error => error.MemberNames.Contains(nameof(MetaViewModel.BlueskyFeedServiceDid)));
+			Assert.Contains(errors, error => error.MemberNames.Contains("MetaConfig.BlueskyFeedUri"));
+			Assert.Contains(errors, error => error.MemberNames.Contains("MetaConfig.BlueskyFeedServiceDid"));
+			model.SiteConfig.EnableBlueskyFeed = false;
+			Assert.Empty(model.Validate(new ValidationContext(model)));
 			var config = Config();
-			config.BlueskyFeedServiceDid = model.BlueskyFeedServiceDid;
+			config.BlueskyFeedServiceDid = model.MetaConfig.BlueskyFeedServiceDid;
 			Assert.Equal(503, Assert.IsType<StatusCodeResult>(Create(config, new EntryCollection()).Describe()).StatusCode);
 			config = Config();
-			config.BlueskyFeedUri = model.BlueskyFeedUri;
+			config.BlueskyFeedUri = model.MetaConfig.BlueskyFeedUri;
 			Assert.Equal(503, Assert.IsType<StatusCodeResult>(Create(config, new EntryCollection()).Describe()).StatusCode);
 		}
 
-		private static MetaTags Config() => new MetaTags { EnableBlueskyFeed = true, BlueskyFeedUri = Feed, BlueskyFeedServiceDid = "did:web:feeds.example.com" };
+		private static MetaTags Config() => new MetaTags { BlueskyFeedUri = Feed, BlueskyFeedServiceDid = "did:web:feeds.example.com" };
 		private static Entry Post(string key, DateTime date, bool isPublic = true) => new Entry { IsPublic = isPublic, CreatedUtc = date, BlueskyPostUri = Prefix + key };
-		private static BlueskyFeedController Create(MetaTags meta, EntryCollection entries)
+		private static BlueskyFeedController Create(MetaTags meta, EntryCollection entries, bool enabled = true)
 		{
 			var settings = new Mock<IDasBlogSettings>();
+			settings.SetupGet(value => value.SiteConfiguration).Returns(new SiteConfig { EnableBlueskyFeed = enabled });
 			settings.SetupGet(value => value.MetaTags).Returns(meta);
 			var data = new Mock<IBlogDataService>();
 			data.Setup(value => value.GetEntries(false)).Returns(entries);

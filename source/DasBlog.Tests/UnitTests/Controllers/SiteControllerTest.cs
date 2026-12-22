@@ -158,11 +158,11 @@ namespace DasBlog.Tests.UnitTests.Controllers
 		{
 			var siteConfig = new Mock<ISiteConfig>();
 			siteConfig.SetupGet(config => config.Root).Returns(siteRoot);
+			siteConfig.SetupGet(config => config.EnableStandardSitePublication).Returns(enabled);
 			var settings = new Mock<IDasBlogSettings>();
 			settings.SetupGet(value => value.SiteConfiguration).Returns(siteConfig.Object);
 			settings.SetupGet(value => value.MetaTags).Returns(new MetaTags
 			{
-				EnableStandardSitePublication = enabled,
 				StandardSitePublicationUri = uri
 			});
 

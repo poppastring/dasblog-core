@@ -102,6 +102,10 @@ namespace DasBlog.Services.ConfigFile.Interfaces
 
 		bool EnableBlueskyReplies { get; set; }
 
+		bool EnableBlueskyFeed { get; set; }
+
+		bool EnableStandardSitePublication { get; set; }
+
 		string AtprotoAccountHandle { get; set; }
 
 		string AtprotoPdsOrigin { get; set; }

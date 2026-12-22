@@ -187,7 +187,7 @@ namespace DasBlog.Managers
 					rtn = dataService.SaveEntry(entry, entry.IsPublic ? trackbackList : null, crosspostList);
 					if (rtn != EntrySaveState.Failed)
 						AtprotoPublicationNotification.Enqueue(publicationQueue, logger, entry.EntryId, !entry.IsPublic,
-							entry.PublishToBluesky, dasBlogSettings.MetaTags.EnableStandardSitePublication);
+							entry.PublishToBluesky, dasBlogSettings.SiteConfiguration.EnableStandardSitePublication);
 				}
 
 				//TODO: SendEmail(entry, siteConfig, logService);

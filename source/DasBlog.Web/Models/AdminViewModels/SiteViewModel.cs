@@ -144,6 +144,9 @@ namespace DasBlog.Web.Models.AdminViewModels
 		[DisplayName("Show Bluesky replies (experimental)")]
 		public bool EnableBlueskyReplies { get; set; }
 
+		[DisplayName("Enable custom Bluesky feed")]
+		public bool EnableBlueskyFeed { get; set; }
+
 		[DisplayName("Allow Markdown in comments")]
         [Description("Allow the use of Markdown In Comments")]
         public bool AllowMarkdownInComments { get; set; }

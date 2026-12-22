@@ -38,6 +38,8 @@ namespace DasBlog.Tests.UnitTests
 		public bool EnableBlogFeatures { get => throw new NotImplementedException(); set => throw new NotImplementedException(); }
 		public bool EnableComments { get => throw new NotImplementedException(); set => throw new NotImplementedException(); }
 		public bool EnableBlueskyReplies { get => false; set => throw new NotImplementedException(); }
+		public bool EnableBlueskyFeed { get => false; set => throw new NotImplementedException(); }
+		public bool EnableStandardSitePublication { get => false; set => throw new NotImplementedException(); }
 		public string AtprotoAccountHandle { get => null; set => throw new NotImplementedException(); }
 		public string AtprotoPdsOrigin { get => null; set => throw new NotImplementedException(); }
 		public bool EnableStartPageCaching { get => throw new NotImplementedException(); set => throw new NotImplementedException(); }

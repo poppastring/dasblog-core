@@ -113,7 +113,7 @@ namespace DasBlog.Web.Controllers
 
 			var site = mapper.Map<SiteConfig>(settings.SiteConfig);
 			var meta = mapper.Map<MetaTags>(settings.MetaConfig);
-			meta.EnableStandardSitePublication = dasBlogSettings.MetaTags.EnableStandardSitePublication;
+			site.EnableStandardSitePublication = dasBlogSettings.SiteConfiguration.EnableStandardSitePublication;
 			meta.StandardSitePublicationUri = dasBlogSettings.MetaTags.StandardSitePublicationUri;
 
 			site.AtprotoAccountHandle = string.IsNullOrWhiteSpace(site.AtprotoAccountHandle) ? string.Empty : site.AtprotoAccountHandle.Trim();

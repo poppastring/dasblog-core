@@ -19,10 +19,9 @@ namespace DasBlog.Tests.UnitTests.Web
 		public void SinglePost_DocumentLink_RequiresPublicPostAndValidPublication(bool isPublic, bool enabled, bool hasPublication, bool expected)
 		{
 			var settings = new Mock<IDasBlogSettings>();
-			settings.SetupGet(value => value.SiteConfiguration).Returns(new SiteConfig());
+			settings.SetupGet(value => value.SiteConfiguration).Returns(new SiteConfig { EnableStandardSitePublication = enabled });
 			settings.SetupGet(value => value.MetaTags).Returns(new MetaTags
 			{
-				EnableStandardSitePublication = enabled,
 				StandardSitePublicationUri = hasPublication ? "at://did:plc:abc/site.standard.publication/self" : null
 			});
 			var controller = new TestController(settings.Object);

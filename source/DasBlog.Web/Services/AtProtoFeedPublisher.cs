@@ -34,7 +34,7 @@ namespace DasBlog.Web.Services
 			var did = meta.BlueskyFeedServiceDid?.Trim();
 			var name = AtProtoFeedDefaults.GetFeedName(settings.SiteConfiguration.Title);
 			var description = AtProtoFeedDefaults.GetFeedDescription(settings.SiteConfiguration.Description);
-			if (!meta.EnableBlueskyFeed || !MetaTags.IsValidBlueskyFeedUri(uri) ||
+			if (!settings.SiteConfiguration.EnableBlueskyFeed || !MetaTags.IsValidBlueskyFeedUri(uri) ||
 				!MetaTags.TryGetBlueskyFeedEndpoint(did, out _) || string.IsNullOrWhiteSpace(name))
 			{
 				throw new InvalidOperationException("Save valid feed settings and connect a Bluesky account before publishing its declaration.");

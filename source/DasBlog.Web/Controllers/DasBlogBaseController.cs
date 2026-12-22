@@ -101,7 +101,7 @@ namespace DasBlog.Web.Settings
 		private void SetDocumentLink(PostViewModel post, bool verifyDocument)
 		{
 			ViewData["StandardSiteDocumentUri"] = verifyDocument && post.IsPublic
-				&& dasBlogSettings.MetaTags.EnableStandardSitePublication
+				&& dasBlogSettings.SiteConfiguration.EnableStandardSitePublication
 				&& MetaTags.IsValidPublicationUri(dasBlogSettings.MetaTags.StandardSitePublicationUri)
 				&& MetaTags.IsValidDocumentUri(post.StandardSiteDocumentUri)
 				? post.StandardSiteDocumentUri.Trim() : null;

@@ -111,10 +111,11 @@ namespace DasBlog.Web.Controllers
 				return RedirectToAction("Settings", "Admin");
 			}
 
+			var siteConfig = siteConfigMonitor.CurrentValue;
 			var metaTags = metaTagsMonitor.CurrentValue;
-			var previousStandardSiteEnabled = metaTags.EnableStandardSitePublication;
+			var previousStandardSiteEnabled = siteConfig.EnableStandardSitePublication;
 			var previousPublicationUri = metaTags.StandardSitePublicationUri;
-			metaTags.EnableStandardSitePublication = true;
+			siteConfig.EnableStandardSitePublication = true;
 			var publicationUri = metaTags.StandardSitePublicationUri?.Trim();
 			if (!string.IsNullOrEmpty(publicationUri)
 				&& (!MetaTags.IsValidPublicationUri(publicationUri)
@@ -124,35 +125,35 @@ namespace DasBlog.Web.Controllers
 			}
 
 			var metaTagsSaved = false;
+			var siteConfigSaved = false;
 			try
 			{
 				if (!fileSystemBinaryManager.SaveMetaConfig(metaTags))
 				{
-					throw new IOException("Unable to save Standard.site settings after connecting Bluesky.");
+					throw new IOException("Unable to save Standard.site metadata after connecting Bluesky.");
 				}
 				metaTagsSaved = true;
-				await atprotoPublicationProcessor.EnsureStandardSitePublicationAsync(siteConfigMonitor.CurrentValue, metaTags, cancellationToken);
+				if (!fileSystemBinaryManager.SaveSiteConfig(siteConfig))
+				{
+					throw new IOException("Unable to enable Standard.site publication after connecting Bluesky.");
+				}
+				siteConfigSaved = true;
+				await atprotoPublicationProcessor.EnsureStandardSitePublicationAsync(siteConfig, metaTags, cancellationToken);
 				TempData["SuccessMessage"] = "Bluesky connected: " + did + ". Standard.site is ready for future public posts.";
 			}
 			catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
 			{
-				if (!metaTagsSaved)
-				{
-					metaTags.EnableStandardSitePublication = previousStandardSiteEnabled;
-					metaTags.StandardSitePublicationUri = previousPublicationUri;
-				}
+				if (!siteConfigSaved) siteConfig.EnableStandardSitePublication = previousStandardSiteEnabled;
+				if (!metaTagsSaved) metaTags.StandardSitePublicationUri = previousPublicationUri;
 				throw;
 			}
 			catch (Exception exception) when (exception is HttpRequestException or OAuthException or AtProtoException or CredentialException or JsonException or ArgumentException or FormatException or InvalidOperationException or IOException or UnauthorizedAccessException or CryptographicException or OperationCanceledException)
 			{
-				if (!metaTagsSaved)
-				{
-					metaTags.EnableStandardSitePublication = previousStandardSiteEnabled;
-					metaTags.StandardSitePublicationUri = previousPublicationUri;
-				}
+				if (!siteConfigSaved) siteConfig.EnableStandardSitePublication = previousStandardSiteEnabled;
+				if (!metaTagsSaved) metaTags.StandardSitePublicationUri = previousPublicationUri;
 				logger.LogWarning("Bluesky connected, but Standard.site setup failed ({ErrorType}).", exception.GetType().Name);
 				TempData["SuccessMessage"] = "Bluesky connected: " + did;
-				TempData["ErrorMessage"] = metaTagsSaved
+				TempData["ErrorMessage"] = siteConfigSaved
 					? "Standard.site could not be set up. A future public-post save will retry; check the logs if it continues."
 					: "Standard.site could not be enabled. Try connecting again and check the logs for details.";
 			}
@@ -165,19 +166,19 @@ namespace DasBlog.Web.Controllers
 		{
 			try
 			{
-				var metaTags = metaTagsMonitor.CurrentValue;
-				var wasStandardSiteEnabled = metaTags.EnableStandardSitePublication;
-				metaTags.EnableStandardSitePublication = false;
+				var siteConfig = siteConfigMonitor.CurrentValue;
+				var wasStandardSiteEnabled = siteConfig.EnableStandardSitePublication;
+				siteConfig.EnableStandardSitePublication = false;
 				try
 				{
-					if (!fileSystemBinaryManager.SaveMetaConfig(metaTags))
+					if (!fileSystemBinaryManager.SaveSiteConfig(siteConfig))
 					{
 						throw new IOException("Unable to disable Standard.site publication while disconnecting Bluesky.");
 					}
 				}
 				catch
 				{
-					metaTags.EnableStandardSitePublication = wasStandardSiteEnabled;
+					siteConfig.EnableStandardSitePublication = wasStandardSiteEnabled;
 					throw;
 				}
 				await connection.DisconnectAsync(cancellationToken);

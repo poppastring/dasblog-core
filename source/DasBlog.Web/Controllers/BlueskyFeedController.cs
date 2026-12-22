@@ -25,7 +25,7 @@ namespace DasBlog.Web.Controllers
 		[HttpGet("/.well-known/did.json")]
 		public IActionResult DidDocument()
 		{
-			if (!settings.MetaTags.EnableBlueskyFeed) return NotFound();
+			if (!settings.SiteConfiguration.EnableBlueskyFeed) return NotFound();
 			if (!IsConfigured(out var endpoint)) return StatusCode(503);
 			return Json(new Dictionary<string, object>
 			{
@@ -38,7 +38,7 @@ namespace DasBlog.Web.Controllers
 		[HttpGet("/xrpc/app.bsky.feed.describeFeedGenerator")]
 		public IActionResult Describe()
 		{
-			if (!settings.MetaTags.EnableBlueskyFeed) return NotFound();
+			if (!settings.SiteConfiguration.EnableBlueskyFeed) return NotFound();
 			if (!IsConfigured(out _)) return StatusCode(503);
 			return Json(new { did = settings.MetaTags.BlueskyFeedServiceDid.Trim(), feeds = new[] { new { uri = settings.MetaTags.BlueskyFeedUri.Trim() } } });
 		}
@@ -46,7 +46,7 @@ namespace DasBlog.Web.Controllers
 		[HttpGet("/xrpc/app.bsky.feed.getFeedSkeleton")]
 		public IActionResult Skeleton(string feed, string limit, string cursor)
 		{
-			if (!settings.MetaTags.EnableBlueskyFeed) return NotFound();
+			if (!settings.SiteConfiguration.EnableBlueskyFeed) return NotFound();
 			if (!IsConfigured(out _)) return StatusCode(503);
 			if (!string.Equals(feed, settings.MetaTags.BlueskyFeedUri.Trim(), StringComparison.Ordinal)) return BadRequest(new { error = "UnknownFeed" });
 			if (limit != null && (!int.TryParse(limit, NumberStyles.None, CultureInfo.InvariantCulture, out var parsed) || parsed < 1 || parsed > 100)) return BadRequest(new { error = "InvalidRequest", message = "limit must be between 1 and 100" });

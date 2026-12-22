@@ -100,10 +100,9 @@ namespace DasBlog.Test.Integration
 
 				var settings = server.Services.GetRequiredService<IDasBlogSettings>();
 				settings.SiteConfiguration.Root = "https://example.com/";
-				settings.MetaTags.EnableStandardSitePublication = true;
+				settings.SiteConfiguration.EnableStandardSitePublication = true;
 				settings.MetaTags.StandardSitePublicationUri = null;
 				var meta = server.Services.GetRequiredService<IOptionsMonitor<MetaTags>>().CurrentValue;
-				meta.EnableStandardSitePublication = true;
 				meta.StandardSitePublicationUri = null;
 				var data = server.Services.GetRequiredService<newtelligence.DasBlog.Runtime.IBlogDataService>();
 				var entry = data.GetEntryForEdit(PostId);
@@ -295,14 +294,15 @@ namespace DasBlog.Test.Integration
 				Assert.Equal(initialTheme, monitor.CurrentValue.Theme);
 				if (theme == "darkly" && !summary)
 				{
+					await AssertInvalidFeedSettingsRejected(client, paths.SiteConfigFilePath, paths.MetaConfigFilePath);
 					using var didEndpoint = await client.GetAsync("/.well-known/atproto-did");
 					Assert.Equal(HttpStatusCode.NotFound, didEndpoint.StatusCode);
 
-					settings.MetaTags.EnableStandardSitePublication = false;
+					settings.SiteConfiguration.EnableStandardSitePublication = false;
 					using var disabled = await client.GetAsync("/.well-known/site.standard.publication");
 					Assert.Equal(HttpStatusCode.NotFound, disabled.StatusCode);
 
-					settings.MetaTags.EnableStandardSitePublication = true;
+					settings.SiteConfiguration.EnableStandardSitePublication = true;
 					settings.MetaTags.StandardSitePublicationUri = "at://did:plc:ewvi7nxzyoun6zhxrhs64oiz/site.standard.publication/self";
 					var originalRoot = settings.SiteConfiguration.Root;
 					settings.SiteConfiguration.Root = "https://example.com/blog/";
@@ -312,7 +312,7 @@ namespace DasBlog.Test.Integration
 					using var wrongPath = await client.GetAsync("/.well-known/site.standard.publication/other");
 					Assert.Equal(HttpStatusCode.NotFound, wrongPath.StatusCode);
 					settings.SiteConfiguration.Root = originalRoot;
-					settings.MetaTags.EnableStandardSitePublication = false;
+					settings.SiteConfiguration.EnableStandardSitePublication = false;
 					settings.MetaTags.StandardSitePublicationUri = null;
 				}
 				var cache = server.Services.GetRequiredService<IMemoryCache>();
@@ -437,7 +437,7 @@ namespace DasBlog.Test.Integration
 					configuration.Providers.Last().Set("StandardSitePublicationUri", "at://did:plc:abc/site.standard.publication/self");
 					configuration.Providers.Last().Set("ShowCommentsWhenViewingEntry", "true");
 					configuration.Providers.Last().Set("EnableBlueskyReplies", "true");
-					settings.MetaTags.EnableStandardSitePublication = true;
+					settings.SiteConfiguration.EnableStandardSitePublication = true;
 					settings.MetaTags.StandardSitePublicationUri = "at://did:plc:abc/site.standard.publication/self";
 					settings.SiteConfiguration.ShowCommentsWhenViewingEntry = true;
 					settings.SiteConfiguration.EnableBlueskyReplies = true;
@@ -488,14 +488,14 @@ namespace DasBlog.Test.Integration
 					configuration.Providers.Last().Set("EnableBlueskyReplies", "false");
 					configuration.Providers.Last().Set("EnableStandardSitePublication", "false");
 					settings.SiteConfiguration.EnableBlueskyReplies = false;
-					settings.MetaTags.EnableStandardSitePublication = false;
+					settings.SiteConfiguration.EnableStandardSitePublication = false;
 					using var disabledPage = await client.GetAsync("/post/" + PostId);
 					var disabledHtml = await disabledPage.Content.ReadAsStringAsync();
 					Assert.DoesNotContain("alice.bsky.social", disabledHtml);
 					Assert.DoesNotContain("site.standard.document", disabledHtml);
 					configuration.Providers.Last().Set("EnableStandardSitePublication", "true");
 					configuration.Providers.Last().Set("StandardSitePublicationUri", null);
-					settings.MetaTags.EnableStandardSitePublication = true;
+					settings.SiteConfiguration.EnableStandardSitePublication = true;
 					settings.MetaTags.StandardSitePublicationUri = null;
 					using var noPublication = await client.GetAsync("/post/" + PostId);
 					Assert.DoesNotContain("site.standard.document", await noPublication.Content.ReadAsStringAsync());
@@ -632,7 +632,7 @@ namespace DasBlog.Test.Integration
 					configuration.Providers.Last().Set("EnableBlueskyFeed", "true");
 					configuration.Providers.Last().Set("BlueskyFeedUri", $"at://{fakePds.AccountDid}/app.bsky.feed.generator/blog");
 					configuration.Providers.Last().Set("BlueskyFeedServiceDid", "did:web:feeds.example.com");
-					settings.MetaTags.EnableBlueskyFeed = true;
+					settings.SiteConfiguration.EnableBlueskyFeed = true;
 					settings.MetaTags.BlueskyFeedUri = $"at://{fakePds.AccountDid}/app.bsky.feed.generator/blog";
 					settings.MetaTags.BlueskyFeedServiceDid = "did:web:feeds.example.com";
 					var feedPublisher = server.Services.GetRequiredService<AtProtoFeedPublisher>();
@@ -656,7 +656,7 @@ namespace DasBlog.Test.Integration
 					Assert.Equal("did:web:feeds.example.com", fakePds.GetValue("app.bsky.feed.generator", "blog")["did"].GetValue<string>());
 					settings.MetaTags.BlueskyFeedServiceDid = "did:web:feeds.example.com";
 					configuration.Providers.Last().Set("EnableBlueskyFeed", "false");
-					settings.MetaTags.EnableBlueskyFeed = false;
+					settings.SiteConfiguration.EnableBlueskyFeed = false;
 					Assert.Equal(AtProtoFeedStatus.Published, await feedPublisher.GetStatusAsync(CancellationToken.None));
 					var originalAccount = fakePds.AccountDid;
 					fakePds.AccountDid = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
@@ -693,7 +693,7 @@ namespace DasBlog.Test.Integration
 					Assert.Equal(2, fakePds.RecordCount);
 					Assert.Equal("Existing post", fakePds.GetValue("app.bsky.feed.post", "existing")["text"].GetValue<string>());
 					configuration.Providers.Last().Set("EnableBlueskyFeed", "true");
-					settings.MetaTags.EnableBlueskyFeed = true;
+					settings.SiteConfiguration.EnableBlueskyFeed = true;
 					await feedPublisher.PublishAsync(CancellationToken.None);
 					Assert.Equal(AtProtoFeedStatus.Published, await feedPublisher.GetStatusAsync(CancellationToken.None));
 					using var restoredSettings = await client.GetAsync("/admin/settings?theme-test-auth=admin");
@@ -702,7 +702,7 @@ namespace DasBlog.Test.Integration
 					settings.SiteConfiguration.Root = "http://localhost/";
 					settings.SiteConfiguration.Title = originalSiteTitle;
 					settings.SiteConfiguration.Description = originalSiteDescription;
-					settings.MetaTags.EnableStandardSitePublication = false;
+					settings.SiteConfiguration.EnableStandardSitePublication = false;
 				}
 				await AssertPreview(client, false);
 				if (theme == "darkly" && !summary)
@@ -716,6 +716,44 @@ namespace DasBlog.Test.Integration
 				// Only this test's unique temporary root is ever deleted.
 				Directory.Delete(temporaryRoot, recursive: true);
 			}
+		}
+
+		private static async Task AssertInvalidFeedSettingsRejected(HttpClient client, string sitePath, string metaPath)
+		{
+			var originalSite = File.ReadAllText(sitePath);
+			Assert.False(File.Exists(metaPath));
+			using var tokenResponse = await client.GetAsync("/preview-test-token?theme-test-auth=admin");
+			var token = await tokenResponse.Content.ReadAsStringAsync();
+			using var request = new HttpRequestMessage(HttpMethod.Post, "/admin/settings?theme-test-auth=admin");
+			request.Headers.Add("Cookie", tokenResponse.Headers.GetValues("Set-Cookie").First().Split(';')[0]);
+			request.Content = new FormUrlEncodedContent(new Dictionary<string, string>
+			{
+				["__RequestVerificationToken"] = token,
+				["SiteConfig.Title"] = "Test site",
+				["SiteConfig.Root"] = "https://example.com/",
+				["SiteConfig.FrontPageDayCount"] = "1",
+				["SiteConfig.FrontPageEntryCount"] = "1",
+				["SiteConfig.EntriesPerPage"] = "1",
+				["SiteConfig.RssDayCount"] = "1",
+				["SiteConfig.RssMainEntryCount"] = "1",
+				["SiteConfig.RssEntryCount"] = "1",
+				["SiteConfig.DaysCommentsAllowed"] = "1",
+				["SiteConfig.ContentDir"] = "content",
+				["SiteConfig.LogDir"] = "logs",
+				["SiteConfig.BinariesDir"] = "binary",
+				["SiteConfig.ValidCommentTags[0].Tag[0].Name"] = "b",
+				["SiteConfig.EnableBlueskyFeed"] = "true",
+				["MetaConfig.BlueskyFeedUri"] = "invalid",
+				["MetaConfig.BlueskyFeedServiceDid"] = "invalid"
+			});
+			using var response = await client.SendAsync(request);
+			var html = WebUtility.HtmlDecode(await response.Content.ReadAsStringAsync());
+
+			Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+			Assert.Contains("Connect a Bluesky account before enabling a custom feed.", html);
+			Assert.Contains("A valid public HTTPS site URL is needed to serve the feed.", html);
+			Assert.Equal(originalSite, File.ReadAllText(sitePath));
+			Assert.False(File.Exists(metaPath));
 		}
 
 		private static async Task AssertCopiedThemePreview(HttpClient client, IThemeManager themes, string activeTheme, bool summary)

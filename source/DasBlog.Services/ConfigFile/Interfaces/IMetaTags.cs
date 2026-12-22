@@ -16,11 +16,9 @@ namespace DasBlog.Services.ConfigFile.Interfaces
 		string PublisherType { get; set; }
 		string MastodonServerUrl { get; set; }
 		string MastodonAccount { get; set; }
-		bool EnableBlueskyFeed { get; set; }
 		string BlueskyFeedUri { get; set; }
 		string BlueskyFeedServiceDid { get; set; }
 
-		bool EnableStandardSitePublication { get; set; }
 		string StandardSitePublicationUri { get; set; }
 	}
 }

@@ -38,13 +38,9 @@ namespace DasBlog.Services.ConfigFile
 		[XmlElement("MastodonAccount")]
 		public string MastodonAccount { get; set; }
 
-		[XmlElement("EnableStandardSitePublication")]
-		public bool EnableStandardSitePublication { get; set; }
-
 		[XmlElement("StandardSitePublicationUri")]
 		public string StandardSitePublicationUri { get; set; }
 
-		public bool EnableBlueskyFeed { get; set; }
 		public string BlueskyFeedUri { get; set; }
 		public string BlueskyFeedServiceDid { get; set; }
 

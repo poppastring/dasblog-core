@@ -85,9 +85,9 @@
 
 <fieldset class="mb-3">
     <legend>Bluesky feed</legend>
-    <div class="form-check"><input asp-for="MetaConfig.EnableBlueskyFeed" class="form-check-input" /><label asp-for="MetaConfig.EnableBlueskyFeed" class="form-check-label"></label></div>
+    <div class="form-check"><input asp-for="SiteConfig.EnableBlueskyFeed" class="form-check-input" /><label asp-for="SiteConfig.EnableBlueskyFeed" class="form-check-label"></label></div>
     <p class="form-text">Offer a followable feed of public blog posts already published to Bluesky. Saving this switch enables or pauses the feed service; it does not create or delete the feed on Bluesky.</p>
-    <p class="form-text">Saved feed service: <strong>@(dasBlogSettings.MetaTags.EnableBlueskyFeed ? "Enabled" : "Disabled")</strong>. @(dasBlogSettings.MetaTags.EnableBlueskyFeed ? "The service is enabled, but the feed must also exist on Bluesky." : "The feed cannot be loaded while the service is disabled.")</p>
+    <p class="form-text">Saved feed service: <strong>@(dasBlogSettings.SiteConfiguration.EnableBlueskyFeed ? "Enabled" : "Disabled")</strong>. @(dasBlogSettings.SiteConfiguration.EnableBlueskyFeed ? "The service is enabled, but the feed must also exist on Bluesky." : "The feed cannot be loaded while the service is disabled.")</p>
     @if (feedStatus == AtProtoFeedStatus.Published && AtProtoFeedDefaults.TryGetFeedUrl(dasBlogSettings.MetaTags.BlueskyFeedUri, out var feedUrl))
     {
         <p class="form-text">Feed on Bluesky: <a href="@feedUrl">@feedUrl</a></p>

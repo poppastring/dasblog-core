@@ -42,6 +42,30 @@ namespace DasBlog.Tests.UnitTests.Services
 		}
 
 		[Fact]
+		public void Configuration_FeatureSwitchesPersistOnlyInSiteXml()
+		{
+			var site = new SiteConfig { EnableBlueskyFeed = true, EnableStandardSitePublication = true };
+			var meta = new MetaTags { BlueskyFeedUri = "at://example/feed", StandardSitePublicationUri = "at://example/publication" };
+			using var siteWriter = new StringWriter();
+			using var metaWriter = new StringWriter();
+			new XmlSerializer(typeof(SiteConfig)).Serialize(siteWriter, site);
+			new XmlSerializer(typeof(MetaTags)).Serialize(metaWriter, meta);
+			var siteXml = XDocument.Parse(siteWriter.ToString());
+			var metaXml = XDocument.Parse(metaWriter.ToString());
+
+			Assert.Equal("true", siteXml.Root.Element("EnableBlueskyFeed").Value);
+			Assert.Equal("true", siteXml.Root.Element("EnableStandardSitePublication").Value);
+			Assert.Null(metaXml.Root.Element("EnableBlueskyFeed"));
+			Assert.Null(metaXml.Root.Element("EnableStandardSitePublication"));
+			Assert.Equal(meta.BlueskyFeedUri, metaXml.Root.Element("BlueskyFeedUri").Value);
+			Assert.Equal(meta.StandardSitePublicationUri, metaXml.Root.Element("StandardSitePublicationUri").Value);
+			using var reader = new StringReader(siteWriter.ToString());
+			var reloaded = Assert.IsType<SiteConfig>(new XmlSerializer(typeof(SiteConfig)).Deserialize(reader));
+			Assert.True(reloaded.EnableBlueskyFeed);
+			Assert.True(reloaded.EnableStandardSitePublication);
+		}
+
+		[Fact]
 		public async Task SaveConfig_DoesNotExposePartialXmlToConcurrentReaders()
 		{
 			service.SaveConfig(new SiteConfig { Theme = "dasblog", Description = "Initial configuration" });

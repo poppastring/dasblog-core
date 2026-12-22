@@ -90,7 +90,7 @@ namespace DasBlog.Managers
 			{
 				if (dataService.SaveEntry(entry) != EntrySaveState.Failed)
 					AtprotoPublicationNotification.Enqueue(publicationQueue, logger, entry.EntryId, !entry.IsPublic,
-						entry.PublishToBluesky, dasBlogSettings.MetaTags.EnableStandardSitePublication);
+						entry.PublishToBluesky, dasBlogSettings.SiteConfiguration.EnableStandardSitePublication);
 			}
 		}
 
