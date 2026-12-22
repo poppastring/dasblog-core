@@ -1,41 +1,20 @@
 ﻿@using DasBlog.Web.Models.AdminViewModels
 @using DasBlog.Web.Services
-@using idunno.AtProto
-@using idunno.AtProto.Authentication
-@using Microsoft.Extensions.Logging
 
-@inject IDasBlogSettings dasBlogSettings
-@inject AtProtoOAuthStore atProtoOAuthStore
-@inject AtProtoFeedPublisher feedPublisher
-@inject ILogger<AtProtoOAuthStore> atProtoLogger
 @model DasBlogSettingsViewModel
-
-@{
-    string blueskyDid = null;
-    var blueskyStateError = false;
-    try
-    {
-        blueskyDid = atProtoOAuthStore.Load()?.Did.ToString();
-    }
-    catch (Exception exception) when (exception is System.IO.IOException or UnauthorizedAccessException or System.Security.Cryptography.CryptographicException or System.Text.Json.JsonException or ArgumentException or FormatException or InvalidOperationException)
-    {
-        atProtoLogger.LogWarning("Could not read the Bluesky connection ({ErrorType}).", exception.GetType().Name);
-        blueskyStateError = true;
-    }
-}
 
 <input type="hidden" asp-for="SiteConfig.AtprotoPdsOrigin" />
 <div class="mb-3">
     <label asp-for="SiteConfig.AtprotoAccountHandle" class="form-label">Bluesky handle</label>
     <input asp-for="SiteConfig.AtprotoAccountHandle" id="blueskyHandle" class="form-control" placeholder="name.bsky.social" />
     <div class="form-text">Save your handle, then connect to authorize DasBlog to publish posts you choose to Bluesky. Connecting also sets up Standard.site links for future public posts so compatible tools can discover them and fetch articles from your blog; article bodies stay on your site.</div>
-    @if (blueskyStateError)
+    @if (Model.Bluesky.ConnectionStateError)
     {
         <div class="text-danger">The saved Bluesky connection cannot be read. Check the logs and restore your Data Protection keys or disconnect and reconnect.</div>
     }
-    else if (blueskyDid != null)
+    else if (Model.Bluesky.ConnectedDid != null)
     {
-        <div class="form-text">Connected account: @blueskyDid</div>
+        <div class="form-text">Connected account: @Model.Bluesky.ConnectedDid</div>
     }
     else
     {
@@ -48,59 +27,24 @@
     }
 </div>
 
-@{
-    var feedUri = Model.MetaConfig.BlueskyFeedUri;
-    var feedServiceDid = Model.MetaConfig.BlueskyFeedServiceDid;
-    if (!string.IsNullOrWhiteSpace(blueskyDid))
-    {
-        var accountFeedPrefix = $"at://{blueskyDid}/app.bsky.feed.generator/";
-        if (string.IsNullOrWhiteSpace(feedUri) || !feedUri.StartsWith(accountFeedPrefix, StringComparison.Ordinal))
-        {
-            feedUri = AtProtoFeedDefaults.GetFeedUri(blueskyDid, Model.SiteConfig.Root);
-        }
-    }
-    if (string.IsNullOrWhiteSpace(feedServiceDid))
-    {
-        feedServiceDid = AtProtoFeedDefaults.GetServiceDid(Model.SiteConfig.Root);
-    }
-    AtProtoFeedStatus? feedStatus = null;
-    var feedStatusError = false;
-    if (!string.IsNullOrWhiteSpace(blueskyDid) && !string.IsNullOrWhiteSpace(dasBlogSettings.MetaTags.BlueskyFeedUri))
-    {
-        try
-        {
-            feedStatus = await feedPublisher.GetStatusAsync(Context.RequestAborted);
-        }
-        catch (OperationCanceledException) when (Context.RequestAborted.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception exception) when (exception is System.Net.Http.HttpRequestException or OAuthException or AtProtoException or CredentialException or System.Text.Json.JsonException or ArgumentException or FormatException or InvalidOperationException or System.IO.IOException or UnauthorizedAccessException or System.Security.Cryptography.CryptographicException or OperationCanceledException)
-        {
-            atProtoLogger.LogWarning("Could not check the Bluesky feed declaration ({ErrorType}).", exception.GetType().Name);
-            feedStatusError = true;
-        }
-    }
-}
-
 <fieldset class="mb-3">
     <legend>Bluesky feed</legend>
     <div class="form-check"><input asp-for="SiteConfig.EnableBlueskyFeed" class="form-check-input" /><label asp-for="SiteConfig.EnableBlueskyFeed" class="form-check-label"></label></div>
     <p class="form-text">Offer a followable feed of public blog posts already published to Bluesky. Saving this switch enables or pauses the feed service; it does not create or delete the feed on Bluesky.</p>
-    <p class="form-text">Saved feed service: <strong>@(dasBlogSettings.SiteConfiguration.EnableBlueskyFeed ? "Enabled" : "Disabled")</strong>. @(dasBlogSettings.SiteConfiguration.EnableBlueskyFeed ? "The service is enabled, but the feed must also exist on Bluesky." : "The feed cannot be loaded while the service is disabled.")</p>
-    @if (feedStatus == AtProtoFeedStatus.Published && AtProtoFeedDefaults.TryGetFeedUrl(dasBlogSettings.MetaTags.BlueskyFeedUri, out var feedUrl))
+    <p class="form-text">Saved feed service: <strong>@(Model.Bluesky.SavedFeedServiceEnabled ? "Enabled" : "Disabled")</strong>. @(Model.Bluesky.SavedFeedServiceEnabled ? "The service is enabled, but the feed must also exist on Bluesky." : "The feed cannot be loaded while the service is disabled.")</p>
+    @if (Model.Bluesky.FeedStatus == AtProtoFeedStatus.Published && Model.Bluesky.FeedUrl != null)
     {
-        <p class="form-text">Feed on Bluesky: <a href="@feedUrl">@feedUrl</a></p>
+        <p class="form-text">Feed on Bluesky: <a href="@Model.Bluesky.FeedUrl">@Model.Bluesky.FeedUrl</a></p>
     }
-    else if (feedStatus == AtProtoFeedStatus.NotFound)
+    else if (Model.Bluesky.FeedStatus == AtProtoFeedStatus.NotFound)
     {
         <p class="form-text">No feed declaration exists on Bluesky for the saved address. Enable and save the service, then create the feed.</p>
     }
-    else if (feedStatus == AtProtoFeedStatus.OtherService)
+    else if (Model.Bluesky.FeedStatus == AtProtoFeedStatus.OtherService)
     {
         <p class="text-danger">The saved feed address belongs to a different feed service. DasBlog will not change or delete it.</p>
     }
-    else if (feedStatusError)
+    else if (Model.Bluesky.FeedStatusError)
     {
         <p class="text-danger">Could not check whether the feed exists on Bluesky. Check the connection, saved settings, and logs.</p>
     }
@@ -108,12 +52,12 @@
     {
         <p class="form-text">Feed status has not been checked. Connect Bluesky and save the feed settings first.</p>
     }
-    <input type="hidden" name="MetaConfig.BlueskyFeedUri" value="@feedUri" />
-    <input type="hidden" name="MetaConfig.BlueskyFeedServiceDid" value="@feedServiceDid" />
+    <input type="hidden" asp-for="MetaConfig.BlueskyFeedUri" />
+    <input type="hidden" asp-for="MetaConfig.BlueskyFeedServiceDid" />
     @if (User.IsInRole("admin"))
     {
         <button type="submit" class="btn btn-outline-secondary" formaction="@Url.Action("PublishFeed", "AtProto")" formmethod="post" formnovalidate>Create or update Bluesky feed</button>
-        @if (feedStatus == AtProtoFeedStatus.Published)
+        @if (Model.Bluesky.FeedStatus == AtProtoFeedStatus.Published)
         {
             <details class="mt-3">
                 <summary>Delete Bluesky feed</summary>

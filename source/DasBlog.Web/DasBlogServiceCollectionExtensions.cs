@@ -257,6 +257,7 @@ namespace DasBlog.Web
 
 			services.AddScoped<IRichEditBuilder, JoditBuilder>()
 				.AddScoped<IBlogPostViewModelCreator, BlogPostViewModelCreator>()
+				.AddScoped<IAdminSocialViewModelCreator, AdminSocialViewModelCreator>()
 				.AddScoped<IPostListViewModelService, PostListViewModelService>();
 
 			services.AddRouting(options =>
