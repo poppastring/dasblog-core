@@ -6,6 +6,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using DasBlog.Services.FileManagement;
+using DasBlog.Services.FileManagement.Interfaces;
 using Microsoft.Extensions.Logging;
 
 namespace DasBlog.Services.AtProto
@@ -16,11 +17,13 @@ namespace DasBlog.Services.AtProto
 	{
 		private readonly object gate = new();
 		private readonly ILogger<AtprotoPublicationQueue> logger;
+		private readonly IAtomicFileWriter writer;
 		private readonly string folder;
 
-		public AtprotoPublicationQueue(IDasBlogPathResolver paths, ILogger<AtprotoPublicationQueue> logger)
+		public AtprotoPublicationQueue(IDasBlogPathResolver paths, IAtomicFileWriter writer, ILogger<AtprotoPublicationQueue> logger)
 		{
 			this.logger = logger;
+			this.writer = writer;
 			folder = Path.Combine(paths.ContentFolderPath, ".atproto-publication-queue");
 		}
 
@@ -101,17 +104,7 @@ namespace DasBlog.Services.AtProto
 		{
 			Directory.CreateDirectory(folder);
 			var path = PathFor(job.EntryId);
-			var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
-			try
-			{
-				using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-				{
-					JsonSerializer.Serialize(stream, job);
-					stream.Flush(true);
-				}
-				File.Move(temporary, path, true);
-			}
-			finally { if (File.Exists(temporary)) File.Delete(temporary); }
+			writer.Write(path, stream => JsonSerializer.Serialize(stream, job));
 		}
 	}
 }

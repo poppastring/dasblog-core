@@ -7,6 +7,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using DasBlog.Services.AtProto;
 using DasBlog.Services.FileManagement;
+using DasBlog.Services.FileManagement.Interfaces;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -101,7 +102,7 @@ namespace DasBlog.Test.Integration
 		private static AtprotoPublicationQueue CreateQueue(string root)
 		{
 			var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string> { ["ContentDir"] = root }).Build();
-			return new AtprotoPublicationQueue(new DasBlogPathResolver(root, "Test", configuration), NullLogger<AtprotoPublicationQueue>.Instance);
+			return new AtprotoPublicationQueue(new DasBlogPathResolver(root, "Test", configuration), new AtomicFileWriter(), NullLogger<AtprotoPublicationQueue>.Instance);
 		}
 
 		private sealed class BlockingProcessor : IAtprotoPublicationProcessor

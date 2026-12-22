@@ -14,6 +14,7 @@ using DasBlog.Services;
 using DasBlog.Services.AtProto;
 using DasBlog.Services.ConfigFile;
 using DasBlog.Services.FileManagement;
+using DasBlog.Services.FileManagement.Interfaces;
 using DasBlog.Services.Site;
 using DasBlog.Web;
 using DasBlog.Web.Controllers;
@@ -121,7 +122,8 @@ namespace DasBlog.Test.Integration
 					["ContentDir"] = Path.Combine(temporaryRoot, "retry-queue")
 				}).Build();
 				var queuePaths = new DasBlogPathResolver(temporaryRoot, "Development", queueConfiguration);
-				var queue = new AtprotoPublicationQueue(queuePaths, server.Services.GetRequiredService<ILogger<AtprotoPublicationQueue>>());
+				var queue = new AtprotoPublicationQueue(queuePaths, server.Services.GetRequiredService<IAtomicFileWriter>(),
+					server.Services.GetRequiredService<ILogger<AtprotoPublicationQueue>>());
 				var workerLog = new RetryWorkerLogger();
 				using var worker = new AtprotoPublicationWorker(queue, server.Services.GetRequiredService<IServiceScopeFactory>(), workerLog);
 				queue.Enqueue(PostId, false);
