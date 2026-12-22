@@ -33,6 +33,8 @@ namespace DasBlog.Web.Controllers
 		private readonly IAtprotoPublicationProcessor atprotoPublicationProcessor;
 		private readonly ILogger<AtProtoOAuthController> logger;
 
+		private string CorrelationCookiePath => Request.PathBase.Add(new PathString("/admin/atproto/callback")).ToUriComponent();
+
 		public AtProtoOAuthController(IAtProtoOAuthConnection connection, IFileSystemBinaryManager fileSystemBinaryManager, IMapper mapper,
 			IOptionsMonitor<SiteConfig> siteConfigMonitor, IOptionsMonitor<MetaTags> metaTagsMonitor,
 			IAtprotoPublicationProcessor atprotoPublicationProcessor, ILogger<AtProtoOAuthController> logger)
@@ -75,7 +77,7 @@ namespace DasBlog.Web.Controllers
 					Secure = true,
 					SameSite = SameSiteMode.Lax,
 					MaxAge = TimeSpan.FromMinutes(10),
-					Path = Request.PathBase + "/admin/atproto/callback"
+					Path = CorrelationCookiePath
 				});
 				return Redirect(login.StartUri.AbsoluteUri);
 			}
@@ -94,7 +96,7 @@ namespace DasBlog.Web.Controllers
 			Response.Headers.CacheControl = "no-store";
 			Response.Headers["Referrer-Policy"] = "no-referrer";
 			Request.Cookies.TryGetValue(CorrelationCookie, out var correlation);
-			Response.Cookies.Delete(CorrelationCookie, new CookieOptions { Path = Request.PathBase + "/admin/atproto/callback", Secure = true, HttpOnly = true, SameSite = SameSiteMode.Lax });
+			Response.Cookies.Delete(CorrelationCookie, new CookieOptions { Path = CorrelationCookiePath, Secure = true, HttpOnly = true, SameSite = SameSiteMode.Lax });
 
 			string did;
 			try

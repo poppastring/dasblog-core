@@ -12,6 +12,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ViewFeatures;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Microsoft.Net.Http.Headers;
 using Moq;
 using Xunit;
 
@@ -20,6 +21,46 @@ namespace DasBlog.Tests.UnitTests.Web.Controllers
 	public class AtProtoOAuthControllerTests
 	{
 		private const string AccountDid = "did:plc:abcdefghijklmnopqrstuvwx";
+
+		[Theory]
+		[InlineData("", "/admin/atproto/callback")]
+		[InlineData("/blog", "/blog/admin/atproto/callback")]
+		[InlineData("/blog/", "/blog/admin/atproto/callback")]
+		public async Task Connect_PathBase_CorrelationCookieMatchesCallbackAndIsDeleted(string pathBase, string expectedPath)
+		{
+			var connection = new Mock<IAtProtoOAuthConnection>();
+			connection.Setup(value => value.BeginAsync("alice.example", It.IsAny<CancellationToken>()))
+				.ReturnsAsync((new Uri("https://example.com/authorize"), "correlation"));
+			connection.Setup(value => value.CompleteAsync("state", "correlation", It.IsAny<string>(), It.IsAny<CancellationToken>()))
+				.ReturnsAsync(AccountDid);
+			var files = new Mock<IFileSystemBinaryManager>();
+			files.Setup(value => value.SaveSiteConfig(It.IsAny<SiteConfig>())).Returns(true);
+			files.Setup(value => value.SaveMetaConfig(It.IsAny<MetaTags>())).Returns(true);
+			var mapper = new Mock<IMapper>();
+			mapper.Setup(value => value.Map<SiteConfig, SiteConfig>(It.IsAny<SiteConfig>())).Returns(new SiteConfig());
+			var processor = new Mock<IAtprotoPublicationProcessor>();
+			processor.Setup(value => value.EnsureStandardSitePublicationAsync(It.IsAny<SiteConfig>(), It.IsAny<MetaTags>(), It.IsAny<CancellationToken>()))
+				.Returns(Task.CompletedTask);
+			var controller = CreateController(connection.Object, files.Object, new MetaTags(), processor.Object, mapper.Object);
+			controller.Request.PathBase = pathBase;
+
+			Assert.IsType<RedirectResult>(await controller.Connect("alice.example", CancellationToken.None));
+			var cookie = SetCookieHeaderValue.Parse(Assert.Single(controller.Response.Headers.SetCookie));
+			Assert.Equal(expectedPath, cookie.Path.Value);
+			Assert.True(cookie.Secure);
+			Assert.True(cookie.HttpOnly);
+			Assert.Equal(Microsoft.Net.Http.Headers.SameSiteMode.Lax, cookie.SameSite);
+
+			controller.ControllerContext.HttpContext = new DefaultHttpContext();
+			controller.Request.PathBase = pathBase;
+			controller.Request.Headers.Cookie = cookie.Name.Value + "=" + cookie.Value.Value;
+			Assert.IsType<RedirectToActionResult>(await controller.Callback("state", CancellationToken.None));
+			connection.Verify(value => value.CompleteAsync("state", "correlation", It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Once);
+			var deletedCookie = SetCookieHeaderValue.Parse(Assert.Single(controller.Response.Headers.SetCookie));
+			Assert.Equal(cookie.Name, deletedCookie.Name);
+			Assert.Equal(expectedPath, deletedCookie.Path.Value);
+			Assert.True(deletedCookie.Expires < DateTimeOffset.UtcNow);
+		}
 
 		[Fact]
 		public async Task Callback_Connected_EnablesStandardSiteAndEnsuresPublication()
@@ -89,7 +130,7 @@ namespace DasBlog.Tests.UnitTests.Web.Controllers
 			Assert.Equal("Bluesky disconnected.", controller.TempData["SuccessMessage"]);
 		}
 
-		private static AtProtoOAuthController CreateController(IAtProtoOAuthConnection connection, IFileSystemBinaryManager files, MetaTags metaTags, IAtprotoPublicationProcessor processor)
+		private static AtProtoOAuthController CreateController(IAtProtoOAuthConnection connection, IFileSystemBinaryManager files, MetaTags metaTags, IAtprotoPublicationProcessor processor, IMapper mapper = null)
 		{
 			var siteConfigMonitor = new Mock<IOptionsMonitor<SiteConfig>>();
 			siteConfigMonitor.SetupGet(value => value.CurrentValue).Returns(new SiteConfig
@@ -103,7 +144,7 @@ namespace DasBlog.Tests.UnitTests.Web.Controllers
 			var controller = new AtProtoOAuthController(
 				connection,
 				files,
-				Mock.Of<IMapper>(),
+				mapper ?? Mock.Of<IMapper>(),
 				siteConfigMonitor.Object,
 				metaTagsMonitor.Object,
 				processor,
