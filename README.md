@@ -67,7 +67,7 @@ Migrating from classic DasBlog? See the [migration guide](https://github.com/pop
 
 ## Bluesky and AT Protocol
 
-DasBlog includes opt-in Bluesky announcements, replies, a feed generator, and metadata-only Standard.site records. Connecting Bluesky automatically enables Standard.site for future public-post changes: compatible tools can discover post metadata and article links, then retrieve full articles from your blog; DasBlog does not upload article bodies. The custom feed is separate and must be enabled explicitly. See the [FAQ](FAQ.md) for setup and limitations. Publication processing handles future saves and deletions only and does not backfill historical posts.
+DasBlog includes opt-in Bluesky announcements, replies, a feed generator, and Standard.site records. Connecting Bluesky automatically enables Standard.site for future public-post changes: compatible tools can discover post metadata, article links, and eligible hero images, then retrieve full articles from your blog; DasBlog does not upload article bodies. The custom feed is separate and must be enabled explicitly. See the [FAQ](FAQ.md) for setup and limitations. Publication processing handles future saves and deletions only and does not backfill historical posts.
 
 Set the site root to its public HTTPS URL, then enter your handle and choose **Connect Bluesky** in **Admin > Settings > Social**. Authorize DasBlog on Bluesky; Standard.site is set up as part of the successful connection. No app password or Azure secret setting is needed. The earlier `AtProto__AppPassword` setting is no longer used: reconnect through the UI. Test with a separate site and account before enabling it on a live blog.
 

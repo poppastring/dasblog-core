@@ -22,6 +22,7 @@ namespace DasBlog.Test.Integration
 		public int Creates { get; private set; }
 		public int Updates { get; private set; }
 		public int Deletes { get; private set; }
+		public int BlobUploads { get; private set; }
 
 		public JsonObject GetValue(string collection, string key) => records[collection + "/" + key].Value;
 
@@ -36,6 +37,19 @@ namespace DasBlog.Test.Integration
 			if (request.Headers.Authorization?.ToString() != "Bearer test-token")
 			{
 				return Json(HttpStatusCode.Unauthorized, new JsonObject { ["error"] = "InvalidToken" });
+			}
+			if (path.EndsWith("/com.atproto.repo.uploadBlob", StringComparison.Ordinal))
+			{
+				var bytes = await request.Content.ReadAsByteArrayAsync(cancellationToken);
+				BlobUploads++;
+				return Json(HttpStatusCode.OK, new JsonObject
+				{
+					["blob"] = new JsonObject
+					{
+						["$type"] = "blob", ["mimeType"] = request.Content.Headers.ContentType.MediaType,
+						["size"] = bytes.Length, ["ref"] = new JsonObject { ["$link"] = "test-image-cid" }
+					}
+				});
 			}
 			if (path.EndsWith("/com.atproto.repo.getRecord", StringComparison.Ordinal))
 			{

@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Globalization;
 using System.Text;
+using System.Text.Json.Nodes;
 using DasBlog.Web.Services;
 using newtelligence.DasBlog.Runtime;
 using Xunit;
@@ -56,6 +57,26 @@ namespace DasBlog.Tests.UnitTests.Services
 			Assert.Equal(2, result["tags"].AsArray().Count);
 			Assert.Equal("two", result["tags"][1].GetValue<string>());
 			Assert.Equal(announcement.Cid, result["bskyPostRef"]["cid"].GetValue<string>());
+		}
+
+		[Fact]
+		public void CreateDocument_CoverImage_IncludesIndependentBlob()
+		{
+			var blob = new JsonObject
+			{
+				["$type"] = "blob",
+				["mimeType"] = "image/png",
+				["size"] = 9,
+				["ref"] = new JsonObject { ["$link"] = "test-cid" }
+			};
+			var entry = CreateEntry();
+			var document = AtProtoRecordFactory.CreateDocument(entry, new Uri("https://example.com/"),
+				new Uri("https://example.com/post"), "at://did:plc:abc/site.standard.publication/blog", null, blob);
+			var announcement = AtProtoRecordFactory.CreateAnnouncement(entry, new Uri("https://example.com/post"), blob);
+
+			Assert.True(JsonNode.DeepEquals(blob, document["coverImage"]));
+			Assert.True(JsonNode.DeepEquals(blob, announcement["embed"]["external"]["thumb"]));
+			Assert.NotSame(blob, document["coverImage"]);
 		}
 
 		[Fact]

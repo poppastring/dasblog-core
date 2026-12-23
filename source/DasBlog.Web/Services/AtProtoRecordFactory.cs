@@ -79,7 +79,7 @@ namespace DasBlog.Web.Services
 			return result;
 		}
 
-		public static JsonObject CreateDocument(Entry entry, Uri siteUrl, Uri canonicalUrl, string publicationUri, AtProtoRecordReference announcement)
+		public static JsonObject CreateDocument(Entry entry, Uri siteUrl, Uri canonicalUrl, string publicationUri, AtProtoRecordReference announcement, JsonObject coverImage = null)
 		{
 			ArgumentNullException.ThrowIfNull(entry);
 			ValidateWebUrl(siteUrl);
@@ -113,6 +113,10 @@ namespace DasBlog.Web.Services
 			if (announcement != null)
 			{
 				document["bskyPostRef"] = new JsonObject { ["uri"] = announcement.Uri, ["cid"] = announcement.Cid };
+			}
+			if (coverImage != null)
+			{
+				document["coverImage"] = coverImage.DeepClone();
 			}
 			return document;
 		}

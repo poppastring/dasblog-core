@@ -178,6 +178,132 @@ namespace DasBlog.Test.Integration
 		}
 
 		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public async Task PublicationProcessor_HeroImage_PublishesAndRemovesStandardSiteCover(bool announceOnBluesky)
+		{
+			var temporaryRoot = Path.Combine(Path.GetTempPath(), "dasblog-cover-test-" + Guid.NewGuid().ToString("N"));
+			Directory.CreateDirectory(temporaryRoot);
+			try
+			{
+				PrepareContentRoot(FindSourceRoot(), temporaryRoot, "darkly", false);
+				using var configuration = (ConfigurationRoot)new ConfigurationBuilder()
+					.SetBasePath(temporaryRoot)
+					.AddXmlFile("Config/site.config", optional: false, reloadOnChange: false)
+					.AddXmlFile("Config/site.Development.config", optional: false, reloadOnChange: false)
+					.AddXmlFile("Config/meta.config", optional: false, reloadOnChange: false)
+					.AddInMemoryCollection(new Dictionary<string, string>
+					{
+						["Root"] = "https://example.com/",
+						["EnableStandardSitePublication"] = "true"
+					})
+					.Build();
+				var paths = new DasBlogPathResolver(temporaryRoot, "Development", configuration);
+				var fakePds = new FakeAtProtoPdsHandler();
+				var fakeImages = new FakeCoverImageHandler();
+				using var server = new TestServer(new WebHostBuilder()
+					.UseContentRoot(temporaryRoot)
+					.UseWebRoot("wwwroot")
+					.UseEnvironment("Development")
+					.ConfigureServices((context, services) =>
+					{
+						services.AddDasBlogConfiguration(configuration, paths);
+						services.Configure<TelemetryConfiguration>(options => options.DisableTelemetry = true);
+						services.AddDasBlogDataServices();
+						services.AddDasBlogManagers();
+						services.AddDasBlogServices(context.HostingEnvironment);
+						services.AddHttpClient<AtProtoRepositoryClient>().ConfigurePrimaryHttpMessageHandler(() => fakePds);
+						services.AddHttpClient<AtProtoImageLoader>().ConfigurePrimaryHttpMessageHandler(() => fakeImages);
+						services.AddSingleton<IAtProtoConnection, FakeAtProtoConnection>();
+					})
+					.Configure(_ => { }));
+				var data = server.Services.GetRequiredService<newtelligence.DasBlog.Runtime.IBlogDataService>();
+				var entry = data.GetEntryForEdit(PostId);
+				var created = entry.CreatedUtc;
+				entry.Content = "<p>Gallery</p><img src=\"/content/binary/first.png\"><img class=\"hero-image\" src=\"/content/binary/hero.png\">";
+				var content = entry.Content;
+				entry.PublishToBluesky = announceOnBluesky;
+				entry.ImageUrl = "/content/binary/cover.png";
+				Assert.Equal(newtelligence.DasBlog.Runtime.EntrySaveState.Updated, data.SaveEntry(entry));
+
+				var processor = server.Services.GetRequiredService<IAtprotoPublicationProcessor>();
+				await processor.ProcessAsync(PostId, false, CancellationToken.None);
+				var published = data.GetEntryForEdit(PostId);
+				var documentKey = published.StandardSiteDocumentUri.Split('/').Last();
+				var document = fakePds.GetValue("site.standard.document", documentKey);
+				Assert.Equal("test-image-cid", document["coverImage"]["ref"]["$link"].GetValue<string>());
+				Assert.Equal("image/png", document["coverImage"]["mimeType"].GetValue<string>());
+				Assert.Equal(1, fakePds.BlobUploads);
+				Assert.Equal(1, fakeImages.Calls);
+				Assert.Equal("/content/binary/cover.png", fakeImages.LastRequestUri.AbsolutePath);
+				Assert.Equal(created, published.CreatedUtc);
+				Assert.Equal(content, published.Content);
+				if (announceOnBluesky)
+				{
+					var announcement = fakePds.GetValue("app.bsky.feed.post", published.BlueskyPostUri.Split('/').Last());
+					Assert.True(System.Text.Json.Nodes.JsonNode.DeepEquals(document["coverImage"], announcement["embed"]["external"]["thumb"]));
+				}
+				else
+				{
+					Assert.Null(document["bskyPostRef"]);
+				}
+
+				fakeImages.FailNext = true;
+				await Assert.ThrowsAsync<HttpRequestException>(() => processor.ProcessAsync(PostId, false, CancellationToken.None));
+				Assert.Equal("test-image-cid", fakePds.GetValue("site.standard.document", documentKey)["coverImage"]["ref"]["$link"].GetValue<string>());
+				await processor.ProcessAsync(PostId, false, CancellationToken.None);
+				Assert.Equal(2, fakePds.BlobUploads);
+				published.ImageUrl = null;
+				Assert.Equal(newtelligence.DasBlog.Runtime.EntrySaveState.Updated, data.SaveEntry(published));
+				fakeImages.FailNext = true;
+				await Assert.ThrowsAsync<HttpRequestException>(() => processor.ProcessAsync(PostId, false, CancellationToken.None));
+				if (announceOnBluesky)
+				{
+					var announcement = fakePds.GetValue("app.bsky.feed.post", published.BlueskyPostUri.Split('/').Last());
+					Assert.Null(announcement["embed"]["external"]["thumb"]);
+				}
+				await processor.ProcessAsync(PostId, false, CancellationToken.None);
+				Assert.Equal("/content/binary/hero.png", fakeImages.LastRequestUri.AbsolutePath);
+				Assert.NotNull(fakePds.GetValue("site.standard.document", documentKey)["coverImage"]);
+				if (announceOnBluesky)
+				{
+					var announcement = fakePds.GetValue("app.bsky.feed.post", published.BlueskyPostUri.Split('/').Last());
+					Assert.Null(announcement["embed"]["external"]["thumb"]);
+				}
+
+				published = data.GetEntryForEdit(PostId);
+				published.Content = "<p>Gallery</p><img src=\"/content/binary/first.png\">";
+				Assert.Equal(newtelligence.DasBlog.Runtime.EntrySaveState.Updated, data.SaveEntry(published));
+				await processor.ProcessAsync(PostId, false, CancellationToken.None);
+				Assert.Equal("/content/binary/first.png", fakeImages.LastRequestUri.AbsolutePath);
+				Assert.NotNull(fakePds.GetValue("site.standard.document", documentKey)["coverImage"]);
+
+				published = data.GetEntryForEdit(PostId);
+				published.Content = "<img src=\"https://other.example/cover.png\">";
+				Assert.Equal(newtelligence.DasBlog.Runtime.EntrySaveState.Updated, data.SaveEntry(published));
+				await processor.ProcessAsync(PostId, false, CancellationToken.None);
+				Assert.Null(fakePds.GetValue("site.standard.document", documentKey)["coverImage"]);
+				published = data.GetEntryForEdit(PostId);
+				published.Content = "<p>No images</p>";
+				Assert.Equal(newtelligence.DasBlog.Runtime.EntrySaveState.Updated, data.SaveEntry(published));
+				await processor.ProcessAsync(PostId, false, CancellationToken.None);
+				Assert.Null(fakePds.GetValue("site.standard.document", documentKey)["coverImage"]);
+				published = data.GetEntryForEdit(PostId);
+				published.Content = "<img src=\"/content/binary/first.png\">";
+				published.ImageUrl = "https://other.example/cover.png";
+				Assert.Equal(newtelligence.DasBlog.Runtime.EntrySaveState.Updated, data.SaveEntry(published));
+				await processor.ProcessAsync(PostId, false, CancellationToken.None);
+				Assert.Null(fakePds.GetValue("site.standard.document", documentKey)["coverImage"]);
+				Assert.Equal(4, fakePds.BlobUploads);
+				Assert.Equal(6, fakeImages.Calls);
+			}
+			finally
+			{
+				Directory.Delete(temporaryRoot, recursive: true);
+			}
+		}
+
+		[Theory]
 		[InlineData("darkly", false)]
 		[InlineData("darkly", true)]
 		[InlineData("dasblog", false)]
@@ -1028,6 +1154,27 @@ namespace DasBlog.Test.Integration
 			post.SetElementValue(ns + "AllowComments", "false");
 			entries.ReplaceNodes(post);
 			day.Save(Path.Combine(root, "content", "2003-07-31.dayentry.xml"));
+		}
+
+		private sealed class FakeCoverImageHandler : HttpMessageHandler
+		{
+			public int Calls { get; private set; }
+			public bool FailNext { get; set; }
+			public Uri LastRequestUri { get; private set; }
+
+			protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+			{
+				Calls++;
+				LastRequestUri = request.RequestUri;
+				if (FailNext)
+				{
+					FailNext = false;
+					return Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
+				}
+				var content = new ByteArrayContent(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10, 0 });
+				content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("image/png");
+				return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = content });
+			}
 		}
 
 		private sealed class FakeBlueskyHandler : HttpMessageHandler

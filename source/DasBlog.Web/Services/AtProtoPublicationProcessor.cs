@@ -3,6 +3,7 @@ using System.IO;
 using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
+using DasBlog.Core.Extensions;
 using DasBlog.Managers.Interfaces;
 using DasBlog.Services;
 using DasBlog.Services.AtProto;
@@ -132,25 +133,13 @@ namespace DasBlog.Web.Services
 					settings.SiteConfiguration.Description, metaTags, cancellationToken);
 			}
 
+			var imageBlob = await UploadImageAsync(session, site, entry.ImageUrl, entryId, cancellationToken);
+
 			AtProtoRecordReference announcement = null;
 			if (entry.PublishToBluesky)
 			{
 				logger.LogInformation("Publishing Bluesky announcement for entry {EntryId}.", entryId);
-				var imageUrl = entry.ImageUrl;
-				JsonObject thumbnail = null;
-				if (!string.IsNullOrWhiteSpace(imageUrl))
-				{
-					if (!Uri.TryCreate(site, imageUrl, out var image) || image.Scheme != Uri.UriSchemeHttps ||
-						!string.Equals(image.IdnHost, site.IdnHost, StringComparison.OrdinalIgnoreCase) || image.Port != site.Port || !string.IsNullOrEmpty(image.UserInfo))
-					{
-						logger.LogWarning("Skipping the external hero image for Bluesky post {EntryId}; preview images must use the site's HTTPS origin.", entryId);
-					}
-					else
-					{
-						var imageData = await images.LoadAsync(site, imageUrl, cancellationToken);
-						thumbnail = await repository.UploadImageAsync(session, imageData, cancellationToken);
-					}
-				}
+				var thumbnail = string.IsNullOrWhiteSpace(entry.ImageUrl) ? null : imageBlob;
 				var record = AtProtoRecordFactory.CreateAnnouncement(entry, canonical, thumbnail, state.AnnouncementCreatedUtc);
 				state.AnnouncementAttempted = true;
 				states.Save(entryId, state);
@@ -166,8 +155,13 @@ namespace DasBlog.Web.Services
 
 			if (standardEnabled)
 			{
+				if (string.IsNullOrWhiteSpace(entry.ImageUrl))
+				{
+					var imageUrl = (entry.Content ?? string.Empty).FindHeroImage().url;
+					imageBlob = await UploadImageAsync(session, site, imageUrl, entryId, cancellationToken);
+				}
 				logger.LogInformation("Publishing Standard.site document for entry {EntryId}.", entryId);
-				var document = AtProtoRecordFactory.CreateDocument(entry, site, canonical, publicationUri, announcement);
+				var document = AtProtoRecordFactory.CreateDocument(entry, site, canonical, publicationUri, announcement, imageBlob);
 				state.DocumentAttempted = true;
 				states.Save(entryId, state);
 				await WriteOwnedRecordAsync(session, "site.standard.document", state.DocumentKey, document, "dasblogEntryId", Guid.Parse(entryId).ToString("N"), cancellationToken);
@@ -203,6 +197,22 @@ namespace DasBlog.Web.Services
 					cache.Remove(PostListViewModelService.FrontPageCacheKey);
 				}
 			}
+		}
+
+		private async Task<JsonObject> UploadImageAsync(AtProtoSession session, Uri site, string imageUrl, string entryId, CancellationToken cancellationToken)
+		{
+			if (string.IsNullOrWhiteSpace(imageUrl))
+			{
+				return null;
+			}
+			if (!Uri.TryCreate(site, imageUrl, out var image) || image.Scheme != Uri.UriSchemeHttps ||
+				!string.Equals(image.IdnHost, site.IdnHost, StringComparison.OrdinalIgnoreCase) || image.Port != site.Port || !string.IsNullOrEmpty(image.UserInfo))
+			{
+				logger.LogWarning("Skipping the external hero image for AT Protocol publication of entry {EntryId}; images must use the site's HTTPS origin.", entryId);
+				return null;
+			}
+			var imageData = await images.LoadAsync(site, imageUrl, cancellationToken);
+			return await repository.UploadImageAsync(session, imageData, cancellationToken);
 		}
 
 		private async Task<string> EnsureStandardSitePublicationAsync(AtProtoSession session, Uri site, string siteUrl, string title,
