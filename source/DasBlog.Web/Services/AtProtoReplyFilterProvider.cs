@@ -2,15 +2,11 @@
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
+using DasBlog.Web.Services.Interfaces;
 using Microsoft.Extensions.Caching.Memory;
 
 namespace DasBlog.Web.Services
 {
-	public interface IAtProtoReplyFilterProvider
-	{
-		Task<AtProtoReplyFilter> GetReplyFilterAsync(CancellationToken cancellationToken);
-	}
-
 	public sealed class AtProtoReplyFilterProvider : IAtProtoReplyFilterProvider
 	{
 		private static readonly SemaphoreSlim RefreshGate = new(1, 1);

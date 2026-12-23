@@ -3,7 +3,7 @@ using DasBlog.Core.Security;
 using DasBlog.Managers;
 using DasBlog.Managers.Interfaces;
 using DasBlog.Services;
-using DasBlog.Services.AtProto;
+using DasBlog.Services.AtProto.Interfaces;
 using DasBlog.Services.ConfigFile;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging.Abstractions;

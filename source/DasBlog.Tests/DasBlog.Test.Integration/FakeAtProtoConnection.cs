@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using DasBlog.Web.Services;
+using DasBlog.Web.Services.Interfaces;
 
 namespace DasBlog.Test.Integration
 {

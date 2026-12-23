@@ -1,5 +1,5 @@
 ﻿using System;
-using DasBlog.Services.AtProto;
+using DasBlog.Services.AtProto.Interfaces;
 using Microsoft.Extensions.Logging;
 
 namespace DasBlog.Managers

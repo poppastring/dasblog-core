@@ -41,6 +41,7 @@ using DasBlog.Managers.Interfaces;
 using DasBlog.Core.Exceptions;
 using DasBlog.Services;
 using DasBlog.Services.AtProto;
+using DasBlog.Services.AtProto.Interfaces;
 using Microsoft.Extensions.Logging;
 using newtelligence.DasBlog.Runtime;
 using System;

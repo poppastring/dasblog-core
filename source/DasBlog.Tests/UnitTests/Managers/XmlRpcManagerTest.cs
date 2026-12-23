@@ -72,7 +72,7 @@ namespace DasBlog.Tests.UnitTests.Managers
 		private XmlRpcManager CreateManagerWithDataService()
 		{
 			return new XmlRpcManager(settingsMock.Object, securityMock.Object, binaryManagerMock.Object,
-				dataServiceMock.Object, loggingServiceMock.Object, new HttpContextAccessor(), Mock.Of<DasBlog.Services.AtProto.IAtprotoPublicationQueue>(), Microsoft.Extensions.Logging.Abstractions.NullLogger<XmlRpcManager>.Instance);
+				dataServiceMock.Object, loggingServiceMock.Object, new HttpContextAccessor(), Mock.Of<DasBlog.Services.AtProto.Interfaces.IAtprotoPublicationQueue>(), Microsoft.Extensions.Logging.Abstractions.NullLogger<XmlRpcManager>.Instance);
 		}
 
 		[Fact]

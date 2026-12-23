@@ -6,6 +6,7 @@ using DasBlog.Managers.Interfaces;
 using DasBlog.Services;
 using DasBlog.Services.ActivityLogs;
 using DasBlog.Services.AtProto;
+using DasBlog.Services.AtProto.Interfaces;
 using DasBlog.Services.ConfigFile;
 using DasBlog.Services.ConfigFile.Interfaces;
 using DasBlog.Services.FileManagement;

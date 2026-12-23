@@ -7,24 +7,12 @@ using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 using DasBlog.Services;
+using DasBlog.Web.Services.Interfaces;
 using idunno.AtProto;
 using idunno.AtProto.Authentication;
 
 namespace DasBlog.Web.Services
 {
-	public interface IAtProtoConnection
-	{
-		Task<AtProtoSession> ConnectAsync(CancellationToken cancellationToken);
-	}
-
-	public interface IAtProtoOAuthConnection
-	{
-		object Metadata();
-		Task<(Uri StartUri, string Correlation)> BeginAsync(string handle, CancellationToken cancellationToken);
-		Task<string> CompleteAsync(string state, string correlation, string callback, CancellationToken cancellationToken);
-		Task DisconnectAsync(CancellationToken cancellationToken);
-	}
-
 	public sealed class AtProtoConnection : IAtProtoConnection, IAtProtoOAuthConnection, IDisposable
 	{
 		internal const string BlockListScope = "rpc:app.bsky.graph.getBlocks?aud=did:web:api.bsky.app%23bsky_appview";

@@ -19,9 +19,9 @@ namespace DasBlog.Tests.UnitTests.Services
 			environment.SetupGet(env => env.ContentRootFileProvider).Returns(new NullFileProvider());
 			var services = new ServiceCollection();
 			services.AddDasBlogServices(environment.Object);
-			Assert.Contains(services, d => d.ServiceType == typeof(DasBlog.Services.AtProto.IAtprotoPublicationQueue));
+			Assert.Contains(services, d => d.ServiceType == typeof(DasBlog.Services.AtProto.Interfaces.IAtprotoPublicationQueue));
 			Assert.Contains(services, d => d.ImplementationType == typeof(DasBlog.Services.AtProto.AtprotoPublicationWorker));
-			Assert.Contains(services, d => d.ServiceType == typeof(DasBlog.Services.AtProto.IAtprotoPublicationProcessor)
+			Assert.Contains(services, d => d.ServiceType == typeof(DasBlog.Services.AtProto.Interfaces.IAtprotoPublicationProcessor)
 				&& d.ImplementationType == typeof(DasBlog.Web.Services.AtProtoPublicationProcessor));
 		}
 		[Fact]

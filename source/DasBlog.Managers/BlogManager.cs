@@ -2,6 +2,7 @@
 using DasBlog.Managers.Interfaces;
 using DasBlog.Services.ActivityLogs;
 using DasBlog.Services.AtProto;
+using DasBlog.Services.AtProto.Interfaces;
 using EventDataItem = DasBlog.Services.ActivityLogs.EventDataItem;
 using EventCodes = DasBlog.Services.ActivityLogs.EventCodes;
 using Microsoft.Extensions.Logging;
