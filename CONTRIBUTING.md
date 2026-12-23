@@ -32,3 +32,5 @@ To contribute code to the project simply:
 ### Architecture and Testing
 If you are looking to take a more proactive role and want to help design decisions please let me know by submitting issues. You can help by getting involved by reviewing Issues and PRs.
 
+Put feature enable/disable flags and operational settings in `site.config` (`SiteConfig`). Keep metadata, such as social feed and Standard.site publication identifiers, in `meta.config` (`MetaTags`). Treat released configuration formats as public contracts; include a migration for breaking changes.
+

@@ -42,7 +42,7 @@ namespace DasBlog.Managers
 			{
 				var targetComment = DateTime.UtcNow.AddDays(-1 * dasBlogSettings.SiteConfiguration.DaysCommentsAllowed);
 
-				if ((targetComment > entry.CreatedUtc))
+				if (dasBlogSettings.SiteConfiguration.EnableCommentDays && targetComment > entry.CreatedUtc)
 				{
 					return CommentSaveState.PostCommentsDisabled;
 				}

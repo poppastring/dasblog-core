@@ -65,6 +65,16 @@ Check out the [wiki](https://github.com/poppastring/dasblog-core/wiki) for deplo
 
 Migrating from classic DasBlog? See the [migration guide](https://github.com/poppastring/dasblog-core/wiki/7.-Migrating-from-DasBlog).
 
+## Bluesky and AT Protocol
+
+DasBlog includes opt-in Bluesky announcements, replies, a feed generator, and Standard.site records. Connecting Bluesky automatically enables Standard.site for future public-post changes: compatible tools can discover post metadata, article links, and eligible hero images, then retrieve full articles from your blog; DasBlog does not upload article bodies. The custom feed is separate and must be enabled explicitly. See the [FAQ](FAQ.md) for setup and limitations. Publication processing handles future saves and deletions only and does not backfill historical posts.
+
+Set the site root to its public HTTPS URL, then enter your handle and choose **Connect Bluesky** in **Admin > Settings > Social**. Authorize DasBlog on Bluesky; Standard.site is set up as part of the successful connection. No app password or Azure secret setting is needed. The earlier `AtProto__AppPassword` setting is no longer used: reconnect through the UI. Test with a separate site and account before enabling it on a live blog.
+
+The content directory must be writable, non-public, persistent and backed up: it contains pending jobs, publication identities, and protected OAuth credentials and client keys. ASP.NET Core Data Protection keys must also persist and be backed up securely; losing them makes the protected credentials and client key unreadable. On Azure App Service, the default key ring is stored under `%HOME%\ASP.NET\DataProtection-Keys`, but is not encrypted at rest and is separate per deployment slot. Restrict access and consider [protecting keys at rest](https://learn.microsoft.com/aspnet/core/security/data-protection/configuration/overview); slot swaps or lost keys can require recovery and reconnection. Other hosts may need explicit persistent key storage. Only one application process may use a content directory at a time.
+
+Failures are logged and retried without rolling back a post save. Publication processing is automatic; jobs already on disk continue to be processed if a feature is later disabled. Disk enqueue failures are logged but cannot be recovered automatically.
+
 ## Contributing
 
 We welcome contributions! See [CONTRIBUTING.md](https://github.com/poppastring/dasblog-core/blob/main/CONTRIBUTING.md) for setup instructions and guidelines.

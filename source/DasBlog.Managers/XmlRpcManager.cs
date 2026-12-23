@@ -40,6 +40,9 @@
 using DasBlog.Managers.Interfaces;
 using DasBlog.Core.Exceptions;
 using DasBlog.Services;
+using DasBlog.Services.AtProto;
+using DasBlog.Services.AtProto.Interfaces;
+using Microsoft.Extensions.Logging;
 using newtelligence.DasBlog.Runtime;
 using System;
 using System.Collections.Generic;
@@ -65,9 +68,12 @@ namespace DasBlog.Managers
 		private readonly IDasBlogSettings dasBlogSettings;
 		private readonly IFileSystemBinaryManager binaryManager;
 		private readonly IHttpContextAccessor httpContextAccessor;
+		private readonly IAtprotoPublicationQueue publicationQueue;
+		private readonly ILogger<XmlRpcManager> logger;
 
 		public XmlRpcManager(IDasBlogSettings dasBlogSettings, ISiteSecurityManager siteSecurityManager, IFileSystemBinaryManager binaryManager,
-			IBlogDataService dataService, ILoggingDataService loggingDataService, IHttpContextAccessor httpContextAccessor)
+			IBlogDataService dataService, ILoggingDataService loggingDataService, IHttpContextAccessor httpContextAccessor,
+			IAtprotoPublicationQueue publicationQueue, ILogger<XmlRpcManager> logger)
 		{
 			this.dasBlogSettings = dasBlogSettings;
 			this.siteSecurityManager = siteSecurityManager;
@@ -75,6 +81,18 @@ namespace DasBlog.Managers
 			this.dataService = dataService;
 			this.loggingDataService = loggingDataService;
 			this.httpContextAccessor = httpContextAccessor;
+			this.publicationQueue = publicationQueue;
+			this.logger = logger;
+		}
+
+		private void SaveEntryAndNotify(Entry entry)
+		{
+			lock (AtprotoPublicationMutationLock.SyncRoot)
+			{
+				if (dataService.SaveEntry(entry) != EntrySaveState.Failed)
+					AtprotoPublicationNotification.Enqueue(publicationQueue, logger, entry.EntryId, !entry.IsPublic,
+						entry.PublishToBluesky, dasBlogSettings.SiteConfiguration.EnableStandardSitePublication);
+			}
 		}
 
 		public string Invoke(Stream requestStream)
@@ -253,7 +271,7 @@ namespace DasBlog.Managers
 					cats += mcat.categoryId;
 				}
 				entry.Categories = cats;
-				dataService.SaveEntry(entry);
+				SaveEntryAndNotify(entry);
 
 				return true;
 			}
@@ -347,7 +365,11 @@ namespace DasBlog.Managers
 		{
 			VerifyAccess(username, password);
 
-			dataService.DeleteEntry(postid);
+			lock (AtprotoPublicationMutationLock.SyncRoot)
+			{
+				dataService.DeleteEntry(postid);
+				AtprotoPublicationNotification.Enqueue(publicationQueue, logger, postid, true, false, false);
+			}
 
 			return true;
 		}
@@ -363,7 +385,7 @@ namespace DasBlog.Managers
 				entry.IsPublic = publish;
 				entry.Syndicated = publish;
 
-				dataService.SaveEntry(entry);
+				SaveEntryAndNotify(entry);
 			}
 			return true;
 		}
@@ -480,7 +502,7 @@ namespace DasBlog.Managers
 			newPost.IsPublic = publish;
 			newPost.Syndicated = publish;
 
-			dataService.SaveEntry(newPost);
+			SaveEntryAndNotify(newPost);
 
 			return newPost.EntryId;
 		}
@@ -541,7 +563,7 @@ namespace DasBlog.Managers
 				entry.IsPublic = publish;
 				entry.Syndicated = publish;
 
-				dataService.SaveEntry(entry);
+				SaveEntryAndNotify(entry);
 			}
 			return true;
 		}
@@ -621,7 +643,7 @@ namespace DasBlog.Managers
 			newPost.IsPublic = publish;
 			newPost.Syndicated = publish;
 
-			dataService.SaveEntry(newPost);
+			SaveEntryAndNotify(newPost);
 
 			return newPost.EntryId;
 		}

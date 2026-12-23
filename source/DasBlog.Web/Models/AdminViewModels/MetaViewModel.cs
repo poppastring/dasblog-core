@@ -2,6 +2,7 @@
 using System.ComponentModel;
 using System.ComponentModel.DataAnnotations;
 using System.Linq;
+using DasBlog.Services.ConfigFile;
 
 namespace DasBlog.Web.Models.AdminViewModels
 {
@@ -70,6 +71,13 @@ namespace DasBlog.Web.Models.AdminViewModels
 		[Description("")]
 		[RegularExpression("(@)((?:[A-Za-z0-9-_]*))")]
 		public string MastodonAccount { get; set; }
+
+		[DisplayName("Feed AT URI")]
+		[StringLength(2048)]
+		public string BlueskyFeedUri { get; set; }
+		[DisplayName("Feed service DID (did:web)")]
+		[StringLength(253)]
+		public string BlueskyFeedServiceDid { get; set; }
 
 		public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
 		{

@@ -1,4 +1,4 @@
-<Project Sdk="Microsoft.NET.Sdk.Web">
+﻿<Project Sdk="Microsoft.NET.Sdk.Web">
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <SatelliteResourceLanguages>none</SatelliteResourceLanguages>
@@ -24,6 +24,7 @@
   <ItemGroup>
     <PackageReference Include="AutoMapper" />
     <PackageReference Include="Coravel" />
+    <PackageReference Include="idunno.AtProto" />
     <PackageReference Include="Markdig" />
     <PackageReference Include="Microsoft.ApplicationInsights.AspNetCore" />
     <PackageReference Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" />
@@ -62,6 +63,7 @@
    </ItemGroup>
   <ItemGroup>
     <Folder Include="Properties" />
+    <Folder Include="Views\Shared\Components\PublicationStatus\" />
   </ItemGroup>
 
 </Project>

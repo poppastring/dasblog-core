@@ -13,6 +13,18 @@ namespace DasBlog.Tests.UnitTests.Services
 	public class SiteConfigRegistrationTest
 	{
 		[Fact]
+		public void AtprotoQueue_Registration_InstallsBuiltInProcessor()
+		{
+			var environment = new Mock<IWebHostEnvironment>();
+			environment.SetupGet(env => env.ContentRootFileProvider).Returns(new NullFileProvider());
+			var services = new ServiceCollection();
+			services.AddDasBlogServices(environment.Object);
+			Assert.Contains(services, d => d.ServiceType == typeof(DasBlog.Services.AtProto.Interfaces.IAtprotoPublicationQueue));
+			Assert.Contains(services, d => d.ImplementationType == typeof(DasBlog.Services.AtProto.AtprotoPublicationWorker));
+			Assert.Contains(services, d => d.ServiceType == typeof(DasBlog.Services.AtProto.Interfaces.IAtprotoPublicationProcessor)
+				&& d.ImplementationType == typeof(DasBlog.Web.Services.AtProtoPublicationProcessor));
+		}
+		[Fact]
 		[Trait("Category", "UnitTest")]
 		public void SiteConfig_ResolvesCurrentMonitoredValue()
 		{

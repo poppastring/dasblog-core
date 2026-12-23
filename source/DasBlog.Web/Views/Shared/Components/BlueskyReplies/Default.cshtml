@@ -1,0 +1,67 @@
+@model DasBlog.Web.Services.BlueskyRepliesResult
+
+<section class="mt-4" aria-label="Bluesky replies">
+    <h3>Bluesky replies</h3>
+    @if (Model.PostUrl != null)
+    {
+        <p><a href="@Model.PostUrl" rel="noopener noreferrer">View or reply on Bluesky</a></p>
+    }
+    @if (Model.Unavailable)
+    {
+        @if (Model.RequiresReconnect)
+        {
+            <p>The site owner needs to reconnect Bluesky to grant permission to check blocked and muted accounts. Replies stay hidden until that check succeeds.</p>
+        }
+        else
+        {
+            <p>Bluesky replies are hidden until DasBlog can verify the connected account's block and mute lists.</p>
+        }
+    }
+    else
+    {
+        @if (Model.ReplyCount is int replyCount)
+        {
+            <p class="text-muted">@replyCount @(replyCount == 1 ? "direct reply" : "direct replies") on Bluesky</p>
+        }
+        @foreach (var reply in Model.Replies)
+        {
+            <article class="mb-3">
+                @if (reply.AvatarUrl != null)
+                {
+                    <img src="@reply.AvatarUrl" alt="@reply.Handle avatar" width="48" height="48" loading="lazy" />
+                }
+                <strong><a href="@reply.ProfileUrl" rel="noopener noreferrer">@reply.Handle</a></strong>
+                @if (reply.IsConnectedAccount)
+                {
+                    <span class="badge text-bg-info ms-1">Site account</span>
+                }
+                @if (reply.CreatedAt != default)
+                {
+                    <a href="@reply.PostUrl" rel="noopener noreferrer"><time datetime="@reply.CreatedAt.ToString("o")">@reply.CreatedAt.ToString("u")</time></a>
+                }
+                <p>@reply.Text</p>
+            </article>
+            @if (reply.ChildReplies is { Count: > 0 })
+            {
+                <div class="ms-4 mb-3 border-start ps-3" aria-label="Site account replies">
+                    @foreach (var childReply in reply.ChildReplies)
+                    {
+                        <div class="mb-2">
+                            @if (childReply.AvatarUrl != null)
+                            {
+                                <img src="@childReply.AvatarUrl" alt="@childReply.Handle avatar" width="48" height="48" loading="lazy" />
+                            }
+                            <strong><a href="@childReply.ProfileUrl" rel="noopener noreferrer">@childReply.Handle</a></strong>
+                            <span class="badge text-bg-info ms-1">Site account</span>
+                            @if (childReply.CreatedAt != default)
+                            {
+                                <a href="@childReply.PostUrl" rel="noopener noreferrer"><time datetime="@childReply.CreatedAt.ToString("o")">@childReply.CreatedAt.ToString("u")</time></a>
+                            }
+                            <p>@childReply.Text</p>
+                        </div>
+                    }
+                </div>
+            }
+        }
+    }
+</section>

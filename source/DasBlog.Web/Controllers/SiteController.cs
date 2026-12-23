@@ -2,7 +2,9 @@
 using System.Text;
 using DasBlog.Managers.Interfaces;
 using DasBlog.Services;
+using DasBlog.Services.ConfigFile;
 using DasBlog.Web.Services;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 
 namespace DasBlog.Web.Controllers
@@ -58,6 +60,50 @@ namespace DasBlog.Web.Controllers
 			sb.Append("Sitemap: ").Append(sitemapUrl).Append("\r\n");
 
 			return Content(sb.ToString(), "text/plain", Encoding.UTF8);
+		}
+
+		[HttpGet("/.well-known/site.standard.publication")]
+		[HttpGet("/.well-known/site.standard.publication/{*publicationPath}")]
+		public ActionResult StandardSitePublication(string publicationPath = null)
+		{
+			if (!dasBlogSettings.SiteConfiguration.EnableStandardSitePublication)
+			{
+				return NotFound();
+			}
+
+			var uri = dasBlogSettings.MetaTags.StandardSitePublicationUri?.Trim();
+			if (string.IsNullOrEmpty(uri))
+			{
+				return NotFound();
+			}
+
+			if (!MetaTags.IsValidPublicationUri(uri))
+			{
+				return StatusCode(StatusCodes.Status500InternalServerError, "The configured Standard.site publication AT URI is invalid.");
+			}
+
+			var expectedPath = GetPublicationPath();
+			var requestedPath = string.IsNullOrWhiteSpace(publicationPath)
+				? string.Empty
+				: publicationPath.Trim().Trim('/');
+
+			if (!string.Equals(requestedPath, expectedPath, System.StringComparison.Ordinal))
+			{
+				return NotFound();
+			}
+
+			return Content(uri, "text/plain", Encoding.UTF8);
+		}
+
+		private string GetPublicationPath()
+		{
+			var root = dasBlogSettings.SiteConfiguration.Root;
+			if (!string.IsNullOrWhiteSpace(root) && System.Uri.TryCreate(root, System.UriKind.Absolute, out var rootUri))
+			{
+				return System.Uri.UnescapeDataString(rootUri.AbsolutePath).Trim('/');
+			}
+
+			return Request.PathBase.HasValue ? Request.PathBase.Value.Trim('/') : string.Empty;
 		}
 
 		[Produces("text/plain")]

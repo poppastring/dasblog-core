@@ -7,7 +7,7 @@ using Xunit;
 namespace DasBlog.Test.Integration
 {
 	[Trait("Category", "SkipWhenLiveUnitTesting")]
-	public class TagHelperMigrationSmokeTests : IClassFixture<PlaywrightServerFactory<DasBlog.Web.Program>>, IAsyncLifetime
+	public class TagHelperMigrationSmokeTests : IAsyncLifetime
 	{
 		private const string PostUrl = "/welcome-to-dasblog-core";
 
@@ -16,17 +16,17 @@ namespace DasBlog.Test.Integration
 		private IBrowser _browser;
 		public IPage Page { get; private set; }
 
-		public TagHelperMigrationSmokeTests(PlaywrightServerFactory<DasBlog.Web.Program> server)
+		public TagHelperMigrationSmokeTests()
 		{
-			if (AreWe.InDockerOrBuildServer) return;
-			Server = server;
-			Server.EnsureStarted();
+			if (!AreWe.InDockerOrBuildServer)
+				Server = new PlaywrightServerFactory<DasBlog.Web.Program>();
 		}
 
 		public async Task InitializeAsync()
 		{
 			if (AreWe.InDockerOrBuildServer) return;
 
+			Server.EnsureStarted();
 			_playwright = await Playwright.CreateAsync();
 			_browser = await _playwright.Chromium.LaunchAsync(new BrowserTypeLaunchOptions { Headless = true });
 			Page = await _browser.NewPageAsync();
@@ -35,9 +35,16 @@ namespace DasBlog.Test.Integration
 
 		public async Task DisposeAsync()
 		{
-			if (Page != null) await Page.CloseAsync();
-			if (_browser != null) await _browser.CloseAsync();
-			_playwright?.Dispose();
+			try
+			{
+				if (Page != null) await Page.CloseAsync();
+				if (_browser != null) await _browser.CloseAsync();
+			}
+			finally
+			{
+				_playwright?.Dispose();
+				Server?.Dispose();
+			}
 		}
 
 		[SkippableFact(typeof(PlaywrightException))]
