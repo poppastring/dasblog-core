@@ -86,7 +86,7 @@ namespace DasBlog.Web.Services
 			if (entry.CreatedUtc > DateTime.UtcNow)
 			{
 				await DeleteAsync(entryId, state, cancellationToken);
-				throw new InvalidOperationException("The post is scheduled for a future date and will be retried after publication.");
+				throw new AtprotoPublicationScheduledException();
 			}
 
 			var metaTags = metaTagsMonitor.CurrentValue;

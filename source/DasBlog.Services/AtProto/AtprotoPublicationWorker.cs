@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using DasBlog.Services.AtProto.Interfaces;
@@ -23,6 +24,9 @@ namespace DasBlog.Services.AtProto
 
 		protected override async Task ExecuteAsync(CancellationToken stoppingToken)
 		{
+			var queueFailureReported = false;
+			var missingProcessorReported = false;
+			var reportedFailures = new Dictionary<string, (Guid Version, string Failure)>();
 			while (!stoppingToken.IsCancellationRequested)
 			{
 				try
@@ -33,26 +37,51 @@ namespace DasBlog.Services.AtProto
 						var processor = scope.ServiceProvider.GetService<IAtprotoPublicationProcessor>();
 						if (processor == null)
 						{
-							logger.LogWarning("ATProto publication jobs are pending, but no processor is registered.");
+							if (!missingProcessorReported)
+							{
+								AtprotoDiagnostics.LogFailure(logger, "AT Protocol publication jobs are pending; no processor is registered", new InvalidOperationException());
+								missingProcessorReported = true;
+							}
 							break;
 						}
+						missingProcessorReported = false;
 						try
 						{
 							if (!queue.IsDue(job)) continue;
 							await processor.ProcessAsync(job.EntryId, job.Deleted, stoppingToken);
 							queue.Complete(job);
+							reportedFailures.Remove(job.EntryId);
 							logger.LogInformation("ATProto publication job completed for entry {EntryId}.", job.EntryId);
 						}
 						catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { throw; }
+						catch (AtprotoPublicationScheduledException)
+						{
+							reportedFailures.Remove(job.EntryId);
+							queue.Retry(job);
+						}
 						catch (Exception ex)
 						{
-							logger.LogError(ex, "ATProto publication failed for entry {EntryId} on attempt {Attempt}; retrying.", job.EntryId, job.Attempts + 1);
+							var entry = Guid.TryParse(job.EntryId, out var id) ? id.ToString() : "unknown";
+							var failure = (job.Version, AtprotoDiagnostics.Describe(ex));
+							if (!reportedFailures.TryGetValue(job.EntryId, out var previous) || previous != failure)
+							{
+								AtprotoDiagnostics.LogFailure(logger, $"AT Protocol publication failed for entry {entry}; retrying", ex);
+								reportedFailures[job.EntryId] = failure;
+							}
 							queue.Retry(job);
 						}
 					}
+					queueFailureReported = false;
 				}
 				catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
-				catch (Exception ex) { logger.LogError(ex, "ATProto publication queue failed; retrying."); }
+				catch (Exception ex)
+				{
+					if (!queueFailureReported)
+					{
+						AtprotoDiagnostics.LogFailure(logger, "AT Protocol publication queue failed; retrying", ex);
+						queueFailureReported = true;
+					}
+				}
 				try { await Task.Delay(TimeSpan.FromSeconds(5), stoppingToken); }
 				catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
 			}

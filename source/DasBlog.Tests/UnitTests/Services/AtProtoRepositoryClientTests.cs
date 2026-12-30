@@ -6,6 +6,7 @@ using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using DasBlog.Services.AtProto;
 using DasBlog.Web.Services;
 using Xunit;
 
@@ -75,15 +76,54 @@ namespace DasBlog.Tests.UnitTests.Services
 			await Assert.ThrowsAsync<JsonException>(() => client.CreateSessionAsync("https://pds.example/", "alice", "test-password", CancellationToken.None));
 		}
 
+		[Theory]
+		[InlineData("{\"error\":\"InvalidRequest\",\"message\":\"secret-token\"}", "InvalidRequest")]
+		[InlineData("{\"error\":\"secret-token\"}", null)]
+		[InlineData("not-json secret-token", null)]
+		public async Task CreateRecordAsync_RemoteFailure_ReportsStatusWithoutResponseSecrets(string response, string expectedCode)
+		{
+			var handler = new FakeHandler();
+			handler.Responses.Enqueue("{\"did\":\"did:plc:abc\",\"accessJwt\":\"test-token\"}");
+			handler.Responses.Enqueue(response);
+			handler.StatusCodes.Enqueue(HttpStatusCode.OK);
+			handler.StatusCodes.Enqueue(HttpStatusCode.BadRequest);
+			using var http = new HttpClient(handler);
+			var client = new AtProtoRepositoryClient(http);
+			var session = await client.CreateSessionAsync("https://pds.example/", "alice", "test-password", CancellationToken.None);
+
+			var error = await Assert.ThrowsAsync<AtprotoRequestException>(() => client.CreateRecordAsync(session, "app.bsky.feed.generator", "key", new { }, CancellationToken.None));
+
+			Assert.Equal(HttpStatusCode.BadRequest, error.StatusCode);
+			Assert.Equal("create Bluesky feed", error.Operation);
+			Assert.Equal(expectedCode, error.ErrorCode);
+			Assert.DoesNotContain("secret-token", error.Message);
+		}
+
+		[Fact]
+		public async Task GetRecordAsync_RecordNotFound_ReturnsNull()
+		{
+			var handler = new FakeHandler();
+			handler.Responses.Enqueue("{\"did\":\"did:plc:abc\",\"accessJwt\":\"test-token\"}");
+			handler.Responses.Enqueue("{\"error\":\"RecordNotFound\"}");
+			handler.StatusCodes.Enqueue(HttpStatusCode.OK);
+			handler.StatusCodes.Enqueue(HttpStatusCode.BadRequest);
+			using var http = new HttpClient(handler);
+			var client = new AtProtoRepositoryClient(http);
+			var session = await client.CreateSessionAsync("https://pds.example/", "alice", "test-password", CancellationToken.None);
+
+			Assert.Null(await client.GetRecordAsync(session, "app.bsky.feed.generator", "key", CancellationToken.None));
+		}
+
 		private sealed class FakeHandler : HttpMessageHandler
 		{
 			public Queue<string> Responses { get; } = new Queue<string>();
+			public Queue<HttpStatusCode> StatusCodes { get; } = new Queue<HttpStatusCode>();
 			public List<(string Url, string Authorization, string Body)> Requests { get; } = new List<(string, string, string)>();
 
 			protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
 			{
-				Requests.Add((request.RequestUri.ToString(), request.Headers.Authorization?.ToString(), await request.Content.ReadAsStringAsync(cancellationToken)));
-				return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(Responses.Dequeue(), Encoding.UTF8, "application/json") };
+				Requests.Add((request.RequestUri.ToString(), request.Headers.Authorization?.ToString(), request.Content == null ? null : await request.Content.ReadAsStringAsync(cancellationToken)));
+				return new HttpResponseMessage(StatusCodes.Count == 0 ? HttpStatusCode.OK : StatusCodes.Dequeue()) { Content = new StringContent(Responses.Dequeue(), Encoding.UTF8, "application/json") };
 			}
 		}
 	}

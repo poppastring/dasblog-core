@@ -6,6 +6,7 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using DasBlog.Services;
+using DasBlog.Services.AtProto;
 using DasBlog.Web.Models.AdminViewModels;
 using DasBlog.Web.Services.Interfaces;
 using idunno.AtProto;
@@ -47,7 +48,7 @@ namespace DasBlog.Web.Services
 			}
 			catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or CryptographicException or JsonException or ArgumentException or FormatException or InvalidOperationException)
 			{
-				logger.LogWarning("Could not read the Bluesky connection ({ErrorType}).", exception.GetType().Name);
+				AtprotoDiagnostics.LogFailure(logger, "Could not read the Bluesky connection", exception);
 				bluesky.ConnectionStateError = true;
 			}
 
@@ -88,7 +89,7 @@ namespace DasBlog.Web.Services
 				}
 				catch (Exception exception) when (exception is HttpRequestException or OAuthException or AtProtoException or CredentialException or JsonException or ArgumentException or FormatException or InvalidOperationException or IOException or UnauthorizedAccessException or CryptographicException or OperationCanceledException)
 				{
-					logger.LogWarning("Could not check the Bluesky feed declaration ({ErrorType}).", exception.GetType().Name);
+					AtprotoDiagnostics.LogFailure(logger, "Could not check the Bluesky feed declaration", exception);
 					bluesky.FeedStatusError = true;
 				}
 			}
