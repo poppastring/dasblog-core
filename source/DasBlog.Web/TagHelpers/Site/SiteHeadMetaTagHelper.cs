@@ -1,6 +1,7 @@
 ﻿using System.Net;
 using System.Text;
 using DasBlog.Services;
+using DasBlog.Services.ConfigFile;
 using DasBlog.Web.Settings;
 using Microsoft.AspNetCore.Mvc.Rendering;
 using Microsoft.AspNetCore.Mvc.ViewFeatures;
@@ -34,6 +35,7 @@ namespace DasBlog.Web.TagHelpers.Site
 			var canonical = data["Canonical"]?.ToString() ?? string.Empty;
 			var copyright = dasBlogSettings.SiteConfiguration.Copyright ?? string.Empty;
 			var previewTheme = ViewContext.HttpContext.Items[DasBlogLocationExpander.PreviewThemeKey] as string;
+			var standardDocumentUri = data["StandardSiteDocumentUri"]?.ToString();
 			var faviconUrl = previewTheme == null ? dasBlogSettings.ShortCutIconUrl : dasBlogSettings.RelativeToRoot($"theme/{previewTheme}/favicon.ico");
 
 			var sb = new StringBuilder();
@@ -46,6 +48,10 @@ namespace DasBlog.Web.TagHelpers.Site
 			sb.Append("<base href=\"").Append(dasBlogSettings.SiteConfiguration.Root).Append("\">\n");
 			sb.Append("<link href=\"").Append(WebUtility.HtmlEncode(canonical)).Append("\" rel=\"canonical\">\n");
 			sb.Append("<link rel=\"microsummary\" type=\"application/x.microsummary+xml\" href=\"").Append(dasBlogSettings.MicroSummaryUrl).Append("\" />");
+			if (MetaTags.IsValidDocumentUri(standardDocumentUri))
+			{
+				sb.Append("\n<link rel=\"site.standard.document\" href=\"").Append(WebUtility.HtmlEncode(standardDocumentUri.Trim())).Append("\" />");
+			}
 
 			output.Content.SetHtmlContent(sb.ToString());
 		}

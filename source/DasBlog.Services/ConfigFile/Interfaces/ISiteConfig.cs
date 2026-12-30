@@ -96,9 +96,19 @@ namespace DasBlog.Services.ConfigFile.Interfaces
 
         bool EnableBloggerApi { get; set; }
 
-        bool EnableBlogFeatures { get; set; }
+		bool EnableBlogFeatures { get; set; }
 
-        bool EnableComments { get; set; }
+		bool EnableComments { get; set; }
+
+		bool EnableBlueskyReplies { get; set; }
+
+		bool EnableBlueskyFeed { get; set; }
+
+		bool EnableStandardSitePublication { get; set; }
+
+		string AtprotoAccountHandle { get; set; }
+
+		string AtprotoPdsOrigin { get; set; }
 
 		bool AllowMarkdownInComments {get; set;}
 

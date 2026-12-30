@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using DasBlog.Services;
 using DasBlog.Managers;
 using DasBlog.Managers.Interfaces;
+using DasBlog.Services.ConfigFile;
 using DasBlog.Services.ConfigFile.Interfaces;
 using DasBlog.Core.Security;
 using DasBlog.Core.Exceptions;
@@ -44,6 +45,7 @@ namespace DasBlog.Tests.UnitTests.Managers
 			siteConfigMock.SetupGet(c => c.Root).Returns("http://localhost/");
 			siteConfigMock.SetupGet(c => c.Title).Returns("Test Blog");
 			settingsMock.Setup(s => s.SiteConfiguration).Returns(siteConfigMock.Object);
+			settingsMock.Setup(s => s.MetaTags).Returns(new MetaTags());
 			dataServiceMock = new Mock<IBlogDataService>();
 			loggingServiceMock = new Mock<ILoggingDataService>();
 
@@ -70,7 +72,7 @@ namespace DasBlog.Tests.UnitTests.Managers
 		private XmlRpcManager CreateManagerWithDataService()
 		{
 			return new XmlRpcManager(settingsMock.Object, securityMock.Object, binaryManagerMock.Object,
-				dataServiceMock.Object, loggingServiceMock.Object, new HttpContextAccessor());
+				dataServiceMock.Object, loggingServiceMock.Object, new HttpContextAccessor(), Mock.Of<DasBlog.Services.AtProto.Interfaces.IAtprotoPublicationQueue>(), Microsoft.Extensions.Logging.Abstractions.NullLogger<XmlRpcManager>.Instance);
 		}
 
 		[Fact]

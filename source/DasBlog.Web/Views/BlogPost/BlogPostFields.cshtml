@@ -131,4 +131,31 @@
     </div>
 </div>
 
+<div class="card mb-3">
+    <div class="card-header">Bluesky (experimental)</div>
+    <div class="card-body">
+        <p class="text-muted small">When you save this public post, DasBlog queues a Bluesky post with its title, description (or title), canonical link, and eligible site-hosted hero image. The full article stays on your blog; it is not sent to Bluesky. A connected account is required, and later saves update the same Bluesky post. To show replies from an existing post, enter its AT URI and enable Bluesky replies in site settings.</p>
+        <div class="form-check form-switch mb-3">
+            <input asp-for="PublishToBluesky" class="form-check-input" />
+            <label asp-for="PublishToBluesky" class="form-check-label"></label>
+        </div>
+        <div class="row gy-2 gx-3 mb-3">
+            <div class="col-12">
+                <div class="form-floating">
+                    <input asp-for="BlueskyPostUri" class="form-control" placeholder="at://..." />
+                    <label asp-for="BlueskyPostUri"></label>
+                </div>
+                <span asp-validation-for="BlueskyPostUri" class="text-danger"></span>
+            </div>
+        </div>
+        <div class="form-floating mb-3">
+            <input asp-for="StandardSiteDocumentUri" class="form-control" placeholder="at://did:.../site.standard.document/..." />
+            <label asp-for="StandardSiteDocumentUri"></label>
+            <span asp-validation-for="StandardSiteDocumentUri" class="text-danger"></span>
+            <div class="form-text">Optional persisted document AT URI. It is emitted only for public posts while enabled at the publication level.</div>
+        </div>
+
+    </div>
+</div>
+
 <partial name="_HeroImagePickerModal" />

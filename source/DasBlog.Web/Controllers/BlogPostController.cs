@@ -115,7 +115,7 @@ namespace DasBlog.Web.Controllers
 				}
 
 				lpvm.Posts = new List<PostViewModel>() { pvm };
-				return SinglePostView(lpvm);
+				return SinglePostView(lpvm, verifyDocument: true);
 			}
 			else
 			{
@@ -192,7 +192,7 @@ namespace DasBlog.Web.Controllers
 				pvm.Content = embeddingHandler.InjectIconsForBareLinksAsync(pvm.Content).GetAwaiter().GetResult();
 				lpvm.Posts = new List<PostViewModel>() { pvm };
 
-				return SinglePostView(lpvm);
+				return SinglePostView(lpvm, verifyDocument: true);
 			}
 			else
 			{
@@ -295,7 +295,8 @@ namespace DasBlog.Web.Controllers
 
 		[HttpPost("admin/post/edit")]
 		[ValidateAntiForgeryToken]
-		public IActionResult EditPost(PostViewModel post, string submit)
+		public IActionResult EditPost(PostViewModel post, string submit, string confirmedOriginalTitle = null,
+			string confirmedOriginalUrl = null, string confirmedNewTitle = null, string confirmedNewUrl = null)
 		{
 			// languages does not get posted as part of form
 			modelViewCreator.AddAllLanguages(post);
@@ -308,6 +309,8 @@ namespace DasBlog.Web.Controllers
 			{
 				post.HeroImageUrl = string.Empty;
 				post.HeroImageAlt = string.Empty;
+				ModelState.Remove(nameof(post.HeroImageUrl));
+				ModelState.Remove(nameof(post.HeroImageAlt));
 			}
 
 			ValidatePostName(post);
@@ -325,6 +328,31 @@ namespace DasBlog.Web.Controllers
 			try
 			{
 				var entry = mapper.Map<NBR.Entry>(post);
+				var original = blogManager.GetEntryForEdit(post.EntryId);
+				if (original == null)
+				{
+					return NotFound();
+				}
+
+				var originalUrl = dasBlogSettings.RelativeToRoot(dasBlogSettings.GeneratePostUrl(original));
+				var newUrl = dasBlogSettings.RelativeToRoot(dasBlogSettings.GeneratePostUrl(entry));
+				var changed = !string.Equals(original.Title, entry.Title, StringComparison.Ordinal) ||
+					!string.Equals(originalUrl, newUrl, StringComparison.Ordinal);
+				var confirmed = submit == "ConfirmLinkChange" &&
+					string.Equals(confirmedOriginalTitle, original.Title, StringComparison.Ordinal) &&
+					string.Equals(confirmedOriginalUrl, originalUrl, StringComparison.Ordinal) &&
+					string.Equals(confirmedNewTitle, entry.Title, StringComparison.Ordinal) &&
+					string.Equals(confirmedNewUrl, newUrl, StringComparison.Ordinal);
+				if (original.IsPublic && changed && !confirmed)
+				{
+					post.PermaLink = originalUrl;
+					ViewData["OriginalPostTitle"] = original.Title;
+					ViewData["OriginalPostUrl"] = originalUrl;
+					ViewData["NewPostTitle"] = entry.Title;
+					ViewData["NewPostUrl"] = newUrl;
+					return View(post);
+				}
+
 				entry.Author = httpContextAccessor.HttpContext.User.Identity.Name;
 				entry.Language = "en-us"; //TODO: We inject this fron http context?
 				entry.ModifiedUtc = DateTime.UtcNow;

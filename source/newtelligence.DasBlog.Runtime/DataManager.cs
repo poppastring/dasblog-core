@@ -1,4 +1,4 @@
-#region Copyright (c) 2003, newtelligence AG. All rights reserved.
+﻿#region Copyright (c) 2003, newtelligence AG. All rights reserved.
 
 /*
 // Copyright (c) 2003, newtelligence AG. (http://www.newtelligence.com)
@@ -59,6 +59,8 @@ namespace newtelligence.DasBlog.Runtime
 		private long _entryChangeCount;
 		private long _extraChangeCount;
 
+		internal EntryIdCache EntryIdCache { get; } = new EntryIdCache();
+		internal CategoryCache CategoryCache { get; } = new CategoryCache();
 		internal DateTime lastEntryUpdate = DateTime.MinValue;
 		internal DateTime lastCommentUpdate = DateTime.MinValue;
 

@@ -1,6 +1,8 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using AutoMapper;
 using DasBlog.Core.Common;
@@ -11,12 +13,13 @@ using DasBlog.Services.ConfigFile;
 using DasBlog.Web.Models.AdminViewModels;
 using DasBlog.Web.Models.BlogViewModels;
 using DasBlog.Web.Settings;
+using DasBlog.Web.Services.Interfaces;
+using Markdig;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
-using Markdig;
 using NBR = newtelligence.DasBlog.Runtime;
 
 namespace DasBlog.Web.Controllers
@@ -35,10 +38,12 @@ namespace DasBlog.Web.Controllers
 		private readonly ILogger<AdminController> logger;
 		private readonly IMemoryCache memoryCache;
 		private readonly ISiteSecurityManager siteSecurityManager;
-		private readonly List<PostViewModel> posts = [];	
+		private readonly IAdminSocialViewModelCreator adminSocialViewModelCreator;
+		private readonly List<PostViewModel> posts = []; 	
 
 		public AdminController(IDasBlogSettings dasBlogSettings, IMastodonSettingsResolver mastodonSettingsResolver, IFileSystemBinaryManager fileSystemBinaryManager, IMapper mapper,
-								IBlogManager blogManager, ICommentManager commentManager, IHostApplicationLifetime appLifetime, ILogger<AdminController> logger, IMemoryCache memoryCache, ISiteSecurityManager siteSecurityManager) : base(dasBlogSettings)
+								IBlogManager blogManager, ICommentManager commentManager, IHostApplicationLifetime appLifetime, ILogger<AdminController> logger, IMemoryCache memoryCache, ISiteSecurityManager siteSecurityManager,
+								IAdminSocialViewModelCreator adminSocialViewModelCreator) : base(dasBlogSettings)
 		{
 			this.dasBlogSettings = dasBlogSettings;
 			this.mastodonSettingsResolver = mastodonSettingsResolver;
@@ -50,6 +55,7 @@ namespace DasBlog.Web.Controllers
 			this.logger = logger;
 			this.memoryCache = memoryCache;
 			this.siteSecurityManager = siteSecurityManager;
+			this.adminSocialViewModelCreator = adminSocialViewModelCreator;
 			this.posts = blogManager.GetAllEntries()
 								.Select(entry => mapper.Map<PostViewModel>(entry)).ToList();
 		}
@@ -57,7 +63,7 @@ namespace DasBlog.Web.Controllers
 		[HttpGet]
 		[Route("/admin")]
 		[Route("/admin/settings")]
-		public IActionResult Settings()
+		public async Task<IActionResult> Settings(CancellationToken cancellationToken = default)
 		{
 			var dbsvm = new DasBlogSettingsViewModel();
 			dbsvm.MetaConfig = mapper.Map<MetaViewModel>(dasBlogSettings.MetaTags);
@@ -76,13 +82,14 @@ namespace DasBlog.Web.Controllers
 				dbsvm.MetaConfig.MastodonAccount = mastodonSettingsResolver.GetMastodonAccount();
 			}
 
+			await adminSocialViewModelCreator.PopulateAsync(dbsvm, cancellationToken);
 			return View(dbsvm);
 		}
 
 		[HttpPost]
 		[ValidateAntiForgeryToken]
 		[Route("/admin/settings")]
-		public IActionResult Settings(DasBlogSettingsViewModel settings)
+		public async Task<IActionResult> Settings(DasBlogSettingsViewModel settings, CancellationToken cancellationToken = default)
 		{
 			settings.SiteConfig.NormalizeValidCommentTags();
 
@@ -102,6 +109,7 @@ namespace DasBlog.Web.Controllers
 			{
 				settings.Posts = posts;
 				settings.Categories = blogManager.GetCategories().Select(p => p.Name).ToList();
+				await adminSocialViewModelCreator.PopulateAsync(settings, cancellationToken);
 				return View("Settings", settings);
 			}
 
@@ -112,7 +120,11 @@ namespace DasBlog.Web.Controllers
 
 			var site = mapper.Map<SiteConfig>(settings.SiteConfig);
 			var meta = mapper.Map<MetaTags>(settings.MetaConfig);
+			site.EnableStandardSitePublication = dasBlogSettings.SiteConfiguration.EnableStandardSitePublication;
+			meta.StandardSitePublicationUri = dasBlogSettings.MetaTags.StandardSitePublicationUri;
 
+			site.AtprotoAccountHandle = string.IsNullOrWhiteSpace(site.AtprotoAccountHandle) ? string.Empty : site.AtprotoAccountHandle.Trim();
+			site.AtprotoPdsOrigin = string.IsNullOrWhiteSpace(site.AtprotoPdsOrigin) ? string.Empty : site.AtprotoPdsOrigin.Trim();
 			site.SpamBlockingService = dasBlogSettings.SiteConfiguration.SpamBlockingService;
 
 			// Preserve existing SMTP password if user didn't enter a new one
@@ -137,6 +149,11 @@ namespace DasBlog.Web.Controllers
 			meta.TwitterCreator = NormalizeTwitterHandle(meta.TwitterCreator);
 			meta.TwitterImage = string.IsNullOrWhiteSpace(meta.TwitterImage) ? string.Empty : meta.TwitterImage.Trim();
 			meta.PublisherType = MetaViewModel.NormalizePublisherType(meta.PublisherType);
+			meta.BlueskyFeedUri = meta.BlueskyFeedUri?.Trim();
+			meta.BlueskyFeedServiceDid = meta.BlueskyFeedServiceDid?.Trim();
+			meta.StandardSitePublicationUri = string.IsNullOrWhiteSpace(meta.StandardSitePublicationUri)
+				? string.Empty
+				: meta.StandardSitePublicationUri.Trim();
 
 			site.MastodonServerUrl = null;
 			site.MastodonAccount = null;
@@ -146,6 +163,7 @@ namespace DasBlog.Web.Controllers
 				ModelState.AddModelError("", "Unable to save Site configuration file.");
 				logger.LogError(new EventDataItem(EventCodes.Error, null, "Unable to save Site Config file"));
 				settings.Posts = posts;
+				await adminSocialViewModelCreator.PopulateAsync(settings, cancellationToken);
 				return View("Settings", settings);
 			}
 
@@ -159,13 +177,14 @@ namespace DasBlog.Web.Controllers
 				ModelState.AddModelError("", "Unable to save Meta configuration file.");
 				logger.LogError(new EventDataItem(EventCodes.Error, null, "Unable to save Meta Config file"));
 				settings.Posts = posts;
+				await adminSocialViewModelCreator.PopulateAsync(settings, cancellationToken);
 				return View("Settings", settings);
 			}
 
 			logger.LogInformation(new EventDataItem(EventCodes.Site, null, "Site settings updated"));
 
 			TempData["SuccessMessage"] = "Settings saved successfully!";
-			return Settings();
+			return await Settings(cancellationToken);
 		}
 
 		[HttpGet]

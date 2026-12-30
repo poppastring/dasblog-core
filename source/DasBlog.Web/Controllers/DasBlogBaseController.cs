@@ -2,6 +2,7 @@
 using DasBlog.Core.Common;
 using DasBlog.Core.Extensions;
 using DasBlog.Services;
+using DasBlog.Services.ConfigFile;
 using DasBlog.Web.Controllers;
 using DasBlog.Web.Models.BlogViewModels;
 using Microsoft.AspNetCore.Mvc;
@@ -28,20 +29,30 @@ namespace DasBlog.Web.Settings
 			jsonSerializerOptions = new JsonSerializerOptions { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 		}
 
-		protected ViewResult SinglePostView(ListPostsViewModel listPostsViewModel)
+		protected ViewResult SinglePostView(ListPostsViewModel listPostsViewModel, bool verifyDocument = false)
 		{
-	    	SinglePost(listPostsViewModel?.Posts?.First());
+			SinglePost(listPostsViewModel?.Posts?.First(), verifyDocument);
 			ViewData[Constants.ShowPageControl] = false;
 			return View(BLOG_PAGE, listPostsViewModel);
 		}
 
-		protected ViewResult HomePageView(ListPostsViewModel listPostsViewModel, bool enableProgressiveLoading)
+		protected ViewResult HomePageView(ListPostsViewModel listPostsViewModel, bool enableProgressiveLoading, bool canonicalHome = false)
 		{
 			ViewData[Constants.ShowPageControl] = true;
 			ViewData[Constants.PageNumber] = 0;
 			ViewData[Constants.PostCount] = listPostsViewModel.Posts.Count;
 			ViewData[Constants.EnableProgressiveFrontPageLoading] = enableProgressiveLoading;
-			return AggregatePostView(listPostsViewModel);
+			var result = AggregatePostView(listPostsViewModel);
+			var post = listPostsViewModel.Posts.Count == 1 ? listPostsViewModel.Posts[0] : null;
+			if (canonicalHome && post != null && post.IsPublic
+				&& System.Guid.TryParse(post.EntryId, out var postId)
+				&& System.Guid.TryParse(dasBlogSettings.SiteConfiguration.PostPinnedToHomePage, out var pinnedId)
+				&& postId == pinnedId)
+			{
+				ViewData["PinnedHomePost"] = true;
+				SetDocumentLink(post, true);
+			}
+			return result;
 		}
 
 		protected ViewResult AggregatePostView(ListPostsViewModel listPostsViewModel)
@@ -56,7 +67,7 @@ namespace DasBlog.Web.Settings
 			return View(BLOG_PAGE, listPostsViewModel);
 		}
 
-		protected void SinglePost(PostViewModel post)
+		protected void SinglePost(PostViewModel post, bool verifyDocument = false)
 		{
 			DefaultPage();
 			if (post != null)
@@ -82,8 +93,18 @@ namespace DasBlog.Web.Settings
 				ViewData["DatePublished"] = post.CreatedDateTime.ToUniversalTime().ToString("o");
 				ViewData["DateModified"] = post.ModifiedDateTime.ToUniversalTime().ToString("o");
 				ViewData["OgType"] = "article";
+				SetDocumentLink(post, verifyDocument);
 				ShowErrors(post);
 			}
+		}
+
+		private void SetDocumentLink(PostViewModel post, bool verifyDocument)
+		{
+			ViewData["StandardSiteDocumentUri"] = verifyDocument && post.IsPublic
+				&& dasBlogSettings.SiteConfiguration.EnableStandardSitePublication
+				&& MetaTags.IsValidPublicationUri(dasBlogSettings.MetaTags.StandardSitePublicationUri)
+				&& MetaTags.IsValidDocumentUri(post.StandardSiteDocumentUri)
+				? post.StandardSiteDocumentUri.Trim() : null;
 		}
 
 		protected void StaticPage(StaticPageViewModel page)

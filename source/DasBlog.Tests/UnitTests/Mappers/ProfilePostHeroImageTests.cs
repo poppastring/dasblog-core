@@ -87,6 +87,27 @@ namespace DasBlog.Tests.UnitTests.Mappers
 		}
 
 		[Fact]
+		public void BlueskyMetadata_EntryAndEditor_RoundTrip()
+		{
+			var mapper = CreateMapper();
+			var original = new Entry
+			{
+				Title = "T",
+				Content = "<p>Text</p>",
+				PublishToBluesky = true,
+				BlueskyPostUri = "at://did:plc:abc/app.bsky.feed.post/one",
+				StandardSiteDocumentUri = "at://did:plc:abc/site.standard.document/one"
+			};
+
+			var model = mapper.Map<PostViewModel>(original);
+			var saved = mapper.Map<Entry>(model);
+
+			Assert.True(saved.PublishToBluesky);
+			Assert.Equal(original.BlueskyPostUri, saved.BlueskyPostUri);
+			Assert.Equal(original.StandardSiteDocumentUri, saved.StandardSiteDocumentUri);
+		}
+
+		[Fact]
 		[Trait("Category", "UnitTest")]
 		public void PostViewModel_To_Entry_EmptyHeroFieldsBecomeNull()
 		{

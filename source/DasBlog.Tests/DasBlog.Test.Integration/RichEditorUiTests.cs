@@ -108,13 +108,15 @@ namespace DasBlog.Test.Integration
 			}", sourceMode);
 			const string scrollPosition = "() => Array.from(document.querySelectorAll('.jodit-workplace, .jodit-source, .jodit-source__mirror, .jodit-wysiwyg')).reduce((total, element) => total + element.scrollTop, 0)";
 			var before = await page.EvaluateAsync<double>(scrollPosition);
+			const string scrollDetails = "() => JSON.stringify([...document.querySelectorAll('.jodit-workplace, .jodit-source, .jodit-source__mirror, .jodit-wysiwyg')].map(e => ({name: e.className, top: e.scrollTop, overflow: getComputedStyle(e).overflowY, height: e.clientHeight, total: e.scrollHeight})))";
+			var beforeDetails = await page.EvaluateAsync<string>(scrollDetails);
 			Assert.True(before > 1000);
 			await page.RunAndWaitForNavigationAsync(() => page.EvaluateAsync("id => document.getElementById(id).click()", saveId));
 			Assert.True(posted);
 			await InitializeAsync();
-			await page.WaitForFunctionAsync($"() => ({scrollPosition})() > 1000");
+			await page.WaitForFunctionAsync($"expected => Math.abs(({scrollPosition})() - expected) <= 100", before);
 			var after = await page.EvaluateAsync<double>(scrollPosition);
-			Assert.InRange(after, before - 100, before + 100);
+			Assert.True(Math.Abs(after - before) <= 100, $"Scroll changed from {before} ({beforeDetails}) to {after} ({await page.EvaluateAsync<string>(scrollDetails)}).");
 			Assert.Equal(sourceMode, await page.EvaluateAsync<bool>("() => window.dasBlogEditor.getMode() === Jodit.MODE_SOURCE"));
 			Assert.InRange(await page.EvaluateAsync<double>("() => window.scrollY"), 190, 210);
 			Assert.Null(await page.EvaluateAsync<string>("() => sessionStorage.getItem('dasblog-editor:' + location.pathname)"));

@@ -19,6 +19,14 @@
     </div>
 </div>
 
+<div class="mb-3">
+    <div class="form-check form-switch">
+        <input asp-for="SiteConfig.EnableBlueskyReplies" class="form-check-input" />
+        <label asp-for="SiteConfig.EnableBlueskyReplies" class="form-check-label"></label>
+    </div>
+    <div class="form-text">Public replies are loaded from Bluesky and are not subject to DasBlog comment approval or spam filtering.</div>
+</div>
+
 <div class="col-md-4">
     <div class="form-check form-switch">
         @Html.CheckBoxFor(m => @Model.SiteConfig.EnableCommentDays, new { @class = "form-check-input" })

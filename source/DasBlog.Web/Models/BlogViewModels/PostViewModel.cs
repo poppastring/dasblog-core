@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations;
+using DasBlog.Services.ConfigFile;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc.Rendering;
 
@@ -78,5 +79,25 @@ namespace DasBlog.Web.Models.BlogViewModels
 		/// </summary>
 		[Display(Name = "Hero Image Alt Text")]
 		public string HeroImageAlt { get; set; } = string.Empty;
+
+		[Display(Name = "Publish to Bluesky")]
+		public bool PublishToBluesky { get; set; }
+
+		[Display(Name = "Bluesky post AT URI")]
+		[StringLength(2048)]
+		[RegularExpression(@"at://[a-zA-Z0-9._:%-]+/app\.bsky\.feed\.post/[a-zA-Z0-9._~:-]+", ErrorMessage = "Enter a Bluesky post AT URI.")]
+		public string BlueskyPostUri { get; set; }
+
+		[Display(Name = "Standard.site document AT URI")]
+		[StringLength(2048)]
+		[CustomValidation(typeof(PostViewModel), nameof(ValidateStandardSiteDocumentUri))]
+		public string StandardSiteDocumentUri { get; set; }
+
+		public static ValidationResult ValidateStandardSiteDocumentUri(string value, ValidationContext context)
+		{
+			return string.IsNullOrWhiteSpace(value) || MetaTags.IsValidDocumentUri(value)
+				? ValidationResult.Success
+				: new ValidationResult("Enter a valid Standard.site document AT URI.");
+		}
 	}
 }

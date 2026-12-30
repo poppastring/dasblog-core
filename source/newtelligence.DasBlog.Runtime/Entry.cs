@@ -263,6 +263,13 @@ namespace newtelligence.DasBlog.Runtime
 			set { _imageAlt = value; }
 		}
 
+		[System.ComponentModel.DefaultValue(false)]
+		public bool PublishToBluesky { get; set; }
+		public string BlueskyPostUri { get; set; }
+		public string BlueskySummary { get; set; }
+		public string BlueskyImageUrl { get; set; }
+		public string StandardSiteDocumentUri { get; set; }
+
 		#region IComparable Members
 		/// <summary>
 		/// Returns true of all the simple properties are equal.

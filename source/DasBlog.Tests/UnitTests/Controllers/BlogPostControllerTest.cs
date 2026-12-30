@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Security.Claims;
 using System.Threading.Tasks;
 using AutoMapper;
 using DasBlog.Managers.Interfaces;
@@ -14,6 +15,7 @@ using DasBlog.Web.Services.Interfaces;
 using DasBlog.Web.Settings;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ViewFeatures;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging;
 using Moq;
@@ -209,6 +211,73 @@ namespace DasBlog.Tests.UnitTests.Controllers
 			manager.Verify(x => x.UpdateEntry(It.IsAny<Entry>()), Times.Never);
 		}
 
+		[Theory]
+		[InlineData("Changed title", 0)]
+		[InlineData("Saved title", 1)]
+		public void EditPost_PublishedTitleOrUrlChange_RequiresConfirmation(string title, int dayOffset)
+		{
+			var original = new Entry { EntryId = Guid.NewGuid().ToString(), Title = "Saved title", IsPublic = true, CreatedUtc = new DateTime(2020, 1, 1) };
+			var manager = new Mock<IBlogManager>();
+			var controller = CreateEditController(manager, original);
+			var post = new PostViewModel { EntryId = original.EntryId, Title = title, CreatedDateTime = original.CreatedUtc.AddDays(dayOffset), Content = "Unsaved body" };
+
+			var result = Assert.IsType<ViewResult>(controller.EditPost(post, "Save"));
+
+			Assert.Same(post, result.Model);
+			Assert.Equal("https://example.com/2020-01-01/Saved+title", result.ViewData["OriginalPostUrl"]);
+			Assert.NotNull(result.ViewData["NewPostUrl"]);
+			Assert.Equal("Unsaved body", post.Content);
+			manager.Verify(x => x.UpdateEntry(It.IsAny<Entry>()), Times.Never);
+		}
+
+		[Fact]
+		public void EditPost_ConfirmedChange_SavesOnlyTheConfirmedValues()
+		{
+			var original = new Entry { EntryId = Guid.NewGuid().ToString(), Title = "Saved title", IsPublic = true, CreatedUtc = new DateTime(2020, 1, 1) };
+			var manager = new Mock<IBlogManager>();
+			var controller = CreateEditController(manager, original);
+			var post = new PostViewModel { EntryId = original.EntryId, Title = "Changed title", CreatedDateTime = original.CreatedUtc };
+			var warning = Assert.IsType<ViewResult>(controller.EditPost(post, "Save"));
+			var oldUrl = (string)warning.ViewData["OriginalPostUrl"];
+			var newUrl = (string)warning.ViewData["NewPostUrl"];
+
+			post.Title = "Changed again";
+			Assert.IsType<ViewResult>(controller.EditPost(post, "ConfirmLinkChange", original.Title, oldUrl, "Changed title", newUrl));
+			manager.Verify(x => x.UpdateEntry(It.IsAny<Entry>()), Times.Never);
+
+			post.Title = "Changed title";
+			Assert.IsType<LocalRedirectResult>(controller.EditPost(post, "ConfirmLinkChange", original.Title, oldUrl, post.Title, newUrl));
+			manager.Verify(x => x.UpdateEntry(It.Is<Entry>(entry => entry.Title == "Changed title" && entry.CreatedUtc == original.CreatedUtc)), Times.Once);
+		}
+
+		[Theory]
+		[InlineData(true, "Saved title")]
+		[InlineData(false, "Draft title changed")]
+		public void EditPost_UnchangedPublishedTitleOrChangedDraft_SavesWithoutWarning(bool isPublic, string title)
+		{
+			var original = new Entry { EntryId = Guid.NewGuid().ToString(), Title = "Saved title", IsPublic = isPublic, CreatedUtc = new DateTime(2020, 1, 1) };
+			var manager = new Mock<IBlogManager>();
+			var controller = CreateEditController(manager, original);
+			var post = new PostViewModel { EntryId = original.EntryId, Title = title, CreatedDateTime = original.CreatedUtc };
+
+			Assert.IsType<LocalRedirectResult>(controller.EditPost(post, "Save"));
+			manager.Verify(x => x.UpdateEntry(It.IsAny<Entry>()), Times.Once);
+		}
+
+		private static BlogPostController CreateEditController(Mock<IBlogManager> manager, Entry original)
+		{
+			manager.Setup(x => x.GetEntryForEdit(original.EntryId)).Returns(original);
+			manager.Setup(x => x.UpdateEntry(It.IsAny<Entry>())).Returns(EntrySaveState.Updated);
+			var mapper = new Mock<IMapper>();
+			mapper.Setup(x => x.Map<Entry>(It.IsAny<PostViewModel>())).Returns((PostViewModel post) => new Entry
+			{
+				EntryId = post.EntryId, Title = post.Title, CreatedUtc = post.CreatedDateTime
+			});
+			var controller = CreateController(manager.Object, postMapper: mapper.Object);
+			controller.TempData = new TempDataDictionary(new DefaultHttpContext(), Mock.Of<ITempDataProvider>());
+			return controller;
+		}
+
 		[Fact]
 		public void UploadImage_Subfolder_SavesFileInSelectedDirectory()
 		{
@@ -328,6 +397,8 @@ namespace DasBlog.Tests.UnitTests.Controllers
 			settings.SetupGet(value => value.MetaTags).Returns(metaTags.Object);
 			settings.Setup(value => value.RelativeToRoot(It.IsAny<string>()))
 				.Returns((string path) => "https://example.com/" + path.TrimStart('/'));
+			settings.Setup(value => value.GeneratePostUrl(It.IsAny<Entry>()))
+				.Returns((Entry entry) => $"{entry.CreatedUtc:yyyy-MM-dd}/{entry.CompressedTitle}");
 
 			var mapper = new Mock<IMapper>();
 			mapper.Setup(m => m.Map<StaticPageViewModel>(It.IsAny<StaticPage>()))
@@ -345,7 +416,7 @@ namespace DasBlog.Tests.UnitTests.Controllers
 				blogManager,
 				Mock.Of<ICommentManager>(),
 				Mock.Of<ISearchManager>(),
-				new HttpContextAccessor { HttpContext = new DefaultHttpContext() },
+				new HttpContextAccessor { HttpContext = new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity(new[] { new Claim(ClaimTypes.Name, "test") }, "test")) } },
 				settings.Object,
 				postMapper ?? mapper.Object,
 				Mock.Of<ICategoryManager>(),

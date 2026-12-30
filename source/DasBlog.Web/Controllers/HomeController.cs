@@ -36,7 +36,7 @@ namespace DasBlog.Web.Controllers
 		public IActionResult Index()
 		{
 			var model = postLists.GetHomePage(Request.Headers["Accept-Language"], SiteCacheSettings());
-			return HomePageView(model, dasBlogSettings.SiteConfiguration.EnableProgressiveFrontPageLoading);
+			return HomePageView(model, dasBlogSettings.SiteConfiguration.EnableProgressiveFrontPageLoading, canonicalHome: true);
 		}
 
 		[HttpGet("page")]

@@ -24,6 +24,22 @@
 <form action="@Url.Content("~/admin/post/edit")" method="post" enctype="multipart/form-data" id="EditPostForm" rel="noopener">
     @Html.AntiForgeryToken()
 
+    @if (ViewData["OriginalPostUrl"] is string originalUrl && ViewData["NewPostUrl"] is string newUrl)
+    {
+        <div class="alert alert-warning alert-dismissible fade show" role="alert" id="postLinkChangeWarning" tabindex="-1">
+            <h2 class="h5">Confirm published post change</h2>
+            <p>Changing a published title or URL can break existing links. Bluesky announcements may still point to the old URL and may not update.</p>
+            <p class="mb-1"><strong>Current URL:</strong> @originalUrl</p>
+            <p><strong>Proposed URL:</strong> @newUrl</p>
+            <input type="hidden" name="confirmedOriginalTitle" value="@ViewData["OriginalPostTitle"]" />
+            <input type="hidden" name="confirmedOriginalUrl" value="@originalUrl" />
+            <input type="hidden" name="confirmedNewTitle" value="@ViewData["NewPostTitle"]" />
+            <input type="hidden" name="confirmedNewUrl" value="@newUrl" />
+            <button type="submit" name="submit" value="ConfirmLinkChange" id="confirmLinkChangeButton" class="btn btn-warning">Continue</button>
+            <button type="button" class="btn btn-secondary" data-bs-dismiss="alert">Cancel</button>
+        </div>
+    }
+
     <partial name="BlogPostFields" model="Model" />
 
     <div class="dbc-admin-actions d-flex flex-wrap align-items-center justify-content-between gap-3 mt-4">
@@ -66,5 +82,11 @@
                 document.getElementById('mytextarea').value = window.dasBlogEditor.value;
             }
         });
+        document.getElementById('confirmLinkChangeButton')?.addEventListener('click', function () {
+            if (window.dasBlogEditor) {
+                document.getElementById('mytextarea').value = window.dasBlogEditor.value;
+            }
+        });
+        document.getElementById('postLinkChangeWarning')?.focus();
     </script>
 }

@@ -5,6 +5,8 @@ using DasBlog.Managers;
 using DasBlog.Managers.Interfaces;
 using DasBlog.Services;
 using DasBlog.Services.ActivityLogs;
+using DasBlog.Services.AtProto;
+using DasBlog.Services.AtProto.Interfaces;
 using DasBlog.Services.ConfigFile;
 using DasBlog.Services.ConfigFile.Interfaces;
 using DasBlog.Services.FileManagement;
@@ -110,6 +112,33 @@ namespace DasBlog.Web
 				.AddSingleton<IFirstRunService, FirstRunService>()
 				.AddSingleton<IStaticPageContentSanitizer, StaticPageContentSanitizer>()
 				.AddSingleton<ISpamBlockingService, AkismetSpamBlockingService>();
+
+			services.AddSingleton<AtprotoPublicationQueue>();
+			services.AddSingleton<IAtprotoPublicationQueue>(sp => sp.GetRequiredService<AtprotoPublicationQueue>());
+			services.AddSingleton<AtProtoPublicationStateStore>();
+			services.AddSingleton<AtProtoOAuthStore>();
+			services.AddSingleton<AtProtoConnection>();
+			services.AddSingleton<IAtProtoConnection>(sp => sp.GetRequiredService<AtProtoConnection>());
+			services.AddSingleton<IAtProtoOAuthConnection>(sp => sp.GetRequiredService<AtProtoConnection>());
+			services.AddTransient<IAtProtoReplyFilterProvider, AtProtoReplyFilterProvider>();
+			services.AddTransient<AtProtoFeedPublisher>();
+			services.AddTransient<IAtprotoPublicationProcessor, AtProtoPublicationProcessor>();
+			services.AddHostedService<AtprotoPublicationWorker>();
+
+			services.AddHttpClient<AtProtoRepositoryClient>(client =>
+			{
+				client.Timeout = TimeSpan.FromSeconds(15);
+				client.MaxResponseContentBufferSize = 2 * 1024 * 1024;
+			}).ConfigurePrimaryHttpMessageHandler(() => idunno.Security.SsrfSocketsHttpHandlerFactory.Create(allowAutoRedirect: false));
+			services.AddHttpClient<AtProtoImageLoader>(client => client.Timeout = TimeSpan.FromSeconds(15))
+				.ConfigurePrimaryHttpMessageHandler(() => new System.Net.Http.HttpClientHandler { AllowAutoRedirect = false });
+
+			services.AddHttpClient<BlueskyRepliesService>(client =>
+			{
+				client.BaseAddress = new Uri("https://public.api.bsky.app/");
+				client.Timeout = TimeSpan.FromSeconds(5);
+				client.MaxResponseContentBufferSize = 2 * 1024 * 1024;
+			});
 
 			services				
 				.AddTransient<IUserStore<DasBlogUser>, DasBlogUserStore>()
@@ -229,6 +258,7 @@ namespace DasBlog.Web
 
 			services.AddScoped<IRichEditBuilder, JoditBuilder>()
 				.AddScoped<IBlogPostViewModelCreator, BlogPostViewModelCreator>()
+				.AddScoped<IAdminSocialViewModelCreator, AdminSocialViewModelCreator>()
 				.AddScoped<IPostListViewModelService, PostListViewModelService>();
 
 			services.AddRouting(options =>

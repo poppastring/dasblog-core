@@ -74,7 +74,7 @@ namespace DasBlog.Tests.UnitTests.Managers
 
         private BlogManager CreateManager()
         {
-            return new BlogManager(loggerMock.Object, settingsMock.Object, dataServiceMock.Object);
+            return new BlogManager(loggerMock.Object, settingsMock.Object, dataServiceMock.Object, Mock.Of<DasBlog.Services.AtProto.Interfaces.IAtprotoPublicationQueue>());
         }
 
         [Fact]

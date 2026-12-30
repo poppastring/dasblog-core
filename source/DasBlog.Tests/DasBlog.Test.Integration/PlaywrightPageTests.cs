@@ -13,26 +13,24 @@ using Xunit;
 namespace DasBlog.Test.Integration
 {
 	[Trait("Category", "SkipWhenLiveUnitTesting")]
-	public class PlaywrightPageTests : IClassFixture<PlaywrightServerFactory<DasBlog.Web.Program>>, IAsyncLifetime
+	public class PlaywrightPageTests : IAsyncLifetime
 	{
 		public PlaywrightServerFactory<DasBlog.Web.Program> Server { get; }
 		private IPlaywright _playwright;
 		private IBrowser _browser;
 		public IPage Page { get; private set; }
 
-		public PlaywrightPageTests(PlaywrightServerFactory<DasBlog.Web.Program> server)
+		public PlaywrightPageTests()
 		{
-			Console.WriteLine("In Docker?" + AreWe.InDockerOrBuildServer);
-			if (AreWe.InDockerOrBuildServer) return;
-			Server = server;
-           // Trigger host creation (starts real Kestrel server and sets RootUri)
-			Server.EnsureStarted();
+			if (!AreWe.InDockerOrBuildServer)
+				Server = new PlaywrightServerFactory<DasBlog.Web.Program>();
 		}
 
 		public async Task InitializeAsync()
 		{
 			if (AreWe.InDockerOrBuildServer) return;
 
+			Server.EnsureStarted();
 			_playwright = await Playwright.CreateAsync();
 			_browser = await _playwright.Chromium.LaunchAsync(new BrowserTypeLaunchOptions
 			{
@@ -44,11 +42,18 @@ namespace DasBlog.Test.Integration
 
 		public async Task DisposeAsync()
 		{
-			if (Page != null)
-				await Page.CloseAsync();
-			if (_browser != null)
-				await _browser.CloseAsync();
-			_playwright?.Dispose();
+			try
+			{
+				if (Page != null)
+					await Page.CloseAsync();
+				if (_browser != null)
+					await _browser.CloseAsync();
+			}
+			finally
+			{
+				_playwright?.Dispose();
+				Server?.Dispose();
+			}
 		}
 
 		[SkippableFact(typeof(PlaywrightException))]
@@ -92,7 +97,8 @@ namespace DasBlog.Test.Integration
 			await Page.GotoAsync(Server.RootUri);
 
 			var headerElement = Page.Locator(".post-title h2", new() { HasText = "Welcome to DasBlog Core" });
-			Assert.True(await headerElement.CountAsync() > 0, "Expected 'Welcome to DasBlog Core' post title on front page");
+			Assert.True(await headerElement.CountAsync() > 0,
+				$"Expected 'Welcome to DasBlog Core' post title on front page. Page title: '{await Page.TitleAsync()}'. Body: '{await Page.Locator("body").InnerTextAsync()}'.");
 		}
 
 		[SkippableFact(typeof(PlaywrightException))]
@@ -103,44 +109,41 @@ namespace DasBlog.Test.Integration
 			var siteConfig = Server.HostServices.GetRequiredService<IOptionsMonitor<SiteConfig>>();
 			var memoryCache = Server.HostServices.GetRequiredService<IMemoryCache>();
 
-			// Ensure EnableTitlePermaLinkUnique is off (default)
-			siteConfig.CurrentValue.EnableTitlePermaLinkUnique = false;
-			memoryCache.Remove("CACHEKEY_FRONTPAGE");
+			var originalUniqueSetting = siteConfig.CurrentValue.EnableTitlePermaLinkUnique;
+			try
+			{
+				siteConfig.CurrentValue.EnableTitlePermaLinkUnique = false;
+				memoryCache.Remove("CACHEKEY_FRONTPAGE");
 
-			await Page.GotoAsync(Server.RootUri);
-			var postLink = Page.GetByRole(AriaRole.Link, new() { Name = "Welcome to DasBlog Core" }).First;
-			var href = await postLink.GetAttributeAsync("href");
+				await Page.GotoAsync(Server.RootUri);
+				var postLink = Page.GetByRole(AriaRole.Link, new() { Name = "Welcome to DasBlog Core" }).First;
+				var href = await postLink.GetAttributeAsync("href");
 
-			// Non-unique: title-only URL with no date segments
-			Assert.DoesNotMatch(@"/\d{4}/\d{2}/\d{2}/", href);
-			Assert.EndsWith("/welcome-to-dasblog-core", href);
+				Assert.DoesNotMatch(@"/\d{4}/\d{2}/\d{2}/", href);
+				Assert.EndsWith("/welcome-to-dasblog-core", href);
 
-			// The date-prefixed URL should still resolve even when the setting is off
-			await Page.GotoAsync(Server.RootUri + "/2025/06/21/welcome-to-dasblog-core");
-			Assert.StartsWith("Welcome to DasBlog Core", await Page.TitleAsync());
+				await Page.GotoAsync(Server.RootUri + "/2025/06/21/welcome-to-dasblog-core");
+				Assert.StartsWith("Welcome to DasBlog Core", await Page.TitleAsync());
 
-			// Toggle to unique permalinks (date-prefixed)
-			siteConfig.CurrentValue.EnableTitlePermaLinkUnique = true;
-			memoryCache.Remove("CACHEKEY_FRONTPAGE");
+				siteConfig.CurrentValue.EnableTitlePermaLinkUnique = true;
+				memoryCache.Remove("CACHEKEY_FRONTPAGE");
 
-			await Page.GotoAsync(Server.RootUri);
-			postLink = Page.GetByRole(AriaRole.Link, new() { Name = "Welcome to DasBlog Core" }).First;
-			href = await postLink.GetAttributeAsync("href");
+				await Page.GotoAsync(Server.RootUri);
+				postLink = Page.GetByRole(AriaRole.Link, new() { Name = "Welcome to DasBlog Core" }).First;
+				href = await postLink.GetAttributeAsync("href");
+				Assert.Matches(@"/\d{4}/\d{2}/\d{2}/welcome-to-dasblog-core$", href);
 
-			// Unique: generated link includes yyyy/MM/dd date prefix
-			Assert.Matches(@"/\d{4}/\d{2}/\d{2}/welcome-to-dasblog-core$", href);
+				await postLink.ClickAsync();
+				Assert.StartsWith("Welcome to DasBlog Core", await Page.TitleAsync());
 
-			// Navigate to the unique URL and verify it resolves
-			await postLink.ClickAsync();
-			Assert.StartsWith("Welcome to DasBlog Core", await Page.TitleAsync());
-
-			// The title-only URL should still resolve even when unique is enabled
-			await Page.GotoAsync(Server.RootUri + "/welcome-to-dasblog-core");
-			Assert.StartsWith("Welcome to DasBlog Core", await Page.TitleAsync());
-
-			// Reset to default
-			siteConfig.CurrentValue.EnableTitlePermaLinkUnique = false;
-			memoryCache.Remove("CACHEKEY_FRONTPAGE");
+				await Page.GotoAsync(Server.RootUri + "/welcome-to-dasblog-core");
+				Assert.StartsWith("Welcome to DasBlog Core", await Page.TitleAsync());
+			}
+			finally
+			{
+				siteConfig.CurrentValue.EnableTitlePermaLinkUnique = originalUniqueSetting;
+				memoryCache.Remove("CACHEKEY_FRONTPAGE");
+			}
 		}
 
 		[SkippableFact(typeof(PlaywrightException))]
@@ -306,9 +309,9 @@ namespace DasBlog.Test.Integration
 			Assert.Equal(Server.RootUri + "/admin/manage-comments", Page.Url.TrimEnd('/'));
 
 			var deleteLinks = Page.GetByRole(AriaRole.Link, new() { NameRegex = new System.Text.RegularExpressions.Regex("Delete Comment") });
-			var deletecount = await deleteLinks.CountAsync();
+			Assert.Equal(1, await deleteLinks.CountAsync());
 
-				await deleteLinks.First.ClickAsync();
+			await deleteLinks.First.ClickAsync();
 
 			// Wait for the Bootstrap modal to appear and click the confirm button
 			var confirmButton = Page.Locator("#confirmCommentActionButton");
@@ -322,15 +325,8 @@ namespace DasBlog.Test.Integration
 
 			await Page.WaitForLoadStateAsync(LoadState.NetworkIdle);
 
-				var deleteLinksAfter = Page.GetByRole(AriaRole.Link, new() { Name = "Delete Comment" });
-				var deletecount2 = await deleteLinksAfter.CountAsync();
-
-			// Note: Due to pagination (COMMENT_PAGE_SIZE = 5), after deleting a comment,
-			// another comment may "scroll up" to fill the page. The delete is verified
-			// by the fact that we successfully navigated here without error.
-			// The test also verifies the entire delete workflow works: modal opens,
-			// confirm button is clicked, and page reloads successfully.
-			Assert.True(deletecount2 >= 0, "Failed to count delete links after deletion");
+			var deleteLinksAfter = Page.GetByRole(AriaRole.Link, new() { Name = "Delete Comment" });
+			Assert.Equal(0, await deleteLinksAfter.CountAsync());
 			Assert.Contains("/admin/manage-comments", Page.Url);
 		}
 
@@ -429,13 +425,13 @@ namespace DasBlog.Test.Integration
 				Assert.True(await Page.GetByRole(AriaRole.Button, new() { Name = "Delete this post" }).CountAsync() > 0);
 				Assert.Equal(0, await Page.Locator(".dbc-comment-management-link").CountAsync());
 
-				// Keep blog features enabled to prove that disabled comments alone hide the management control.
+				// Existing comments can still be managed when new comments are disabled.
 				siteConfig.CurrentValue.EnableBlogFeatures = true;
 				memoryCache.Remove("CACHEKEY_ARCHIVE");
 
 				var commentsDisabledResponse = await Page.GotoAsync(Server.RootUri + "/archive/all");
 				Assert.Equal(200, commentsDisabledResponse?.Status);
-				Assert.Equal(0, await Page.Locator(".dbc-comment-management-link").CountAsync());
+				Assert.True(await Page.Locator(".dbc-comment-management-link").CountAsync() > 0);
 			}
 			finally
 			{
@@ -695,6 +691,11 @@ namespace DasBlog.Test.Integration
 			Assert.Equal(selectedDate, await dateInput.InputValueAsync());
 
 			var tablecolumns = Page.Locator(".dbc-activity-table-column");
+			for (var attempt = 0; attempt < 40 && await tablecolumns.CountAsync() == 0; attempt++)
+			{
+				await Task.Delay(250);
+				await Page.ReloadAsync();
+			}
 			Assert.True(await tablecolumns.CountAsync() > 0);
 		}
 
@@ -809,6 +810,7 @@ namespace DasBlog.Test.Integration
 
 			var loginButton = Page.Locator("#LoginButton");
 			await loginButton.ClickAsync();
+			await Assertions.Expect(Page).ToHaveURLAsync(Server.RootUri + "/admin/settings");
 		}
 
 		private async Task FillInputById(string elementId, string text)
