@@ -146,12 +146,17 @@ namespace DasBlog.Tests.UnitTests.Services
 			var service = new BlueskyRepliesService(client, cache, new FakeReplyFilterProvider(exception: exception), logger.Object);
 
 			var result = await service.GetRepliesAsync(PostUri, CancellationToken.None);
+			await service.GetRepliesAsync(PostUri, CancellationToken.None);
 
 			Assert.True(result.Unavailable);
 			Assert.Empty(result.Replies);
 			Assert.Equal(0, handler.Calls);
-			Assert.Contains(logger.Invocations, invocation => invocation.Method.Name == nameof(ILogger.Log) &&
-				(LogLevel)invocation.Arguments[0] == LogLevel.Error && ReferenceEquals(exception, invocation.Arguments[3]));
+			var invocation = Assert.Single(logger.Invocations);
+			Assert.Equal(nameof(ILogger.Log), invocation.Method.Name);
+			Assert.Equal(LogLevel.Error, (LogLevel)invocation.Arguments[0]);
+			Assert.Null(invocation.Arguments[3]);
+			Assert.Contains("Unexpected error loading Bluesky replies: NotSupportedException", invocation.Arguments[2].ToString());
+			Assert.DoesNotContain("Unexpected filter error", invocation.Arguments[2].ToString());
 		}
 
 		[Fact]

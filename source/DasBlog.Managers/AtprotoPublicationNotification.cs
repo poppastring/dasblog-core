@@ -1,4 +1,5 @@
 ﻿using System;
+using DasBlog.Services.AtProto;
 using DasBlog.Services.AtProto.Interfaces;
 using Microsoft.Extensions.Logging;
 
@@ -11,7 +12,7 @@ namespace DasBlog.Managers
 		{
 			if (!deleted && !publishToBluesky && !standardSiteEnabled) return;
 			try { queue.Enqueue(entryId, deleted); }
-			catch (Exception ex) { logger.LogError(ex, "Unable to queue ATProto publication for entry {EntryId}; the local change was saved.", entryId); }
+			catch (Exception ex) { AtprotoDiagnostics.LogFailure(logger, "Unable to queue AT Protocol publication; the local change was saved", ex); }
 		}
 	}
 }

@@ -7,6 +7,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
+using DasBlog.Services.AtProto;
 using DasBlog.Services.ConfigFile;
 using DasBlog.Web.Services.Interfaces;
 using Duende.IdentityModel.OidcClient;
@@ -39,7 +40,7 @@ namespace DasBlog.Web.Services
 		{
 			if (!TryGetPostUrl(postUri, out var postUrl))
 			{
-				logger.LogWarning("Cannot load Bluesky replies: the configured post AT URI is invalid.");
+				ReportFailure("Cannot load Bluesky replies; the configured post AT URI is invalid", new ArgumentException());
 				return new BlueskyRepliesResult(null, Array.Empty<BlueskyReply>(), true);
 			}
 
@@ -73,7 +74,7 @@ namespace DasBlog.Web.Services
 			}
 			catch (AtProtoOAuthPermissionException exception)
 			{
-				logger.LogWarning(exception, "Bluesky authorization must be updated before replies can be safely displayed.");
+				ReportFailure("Bluesky replies require updated authorization; reconnect the account", exception);
 				return new BlueskyRepliesResult(postUrl, Array.Empty<BlueskyReply>(), true, RequiresReconnect: true);
 			}
 			catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -82,7 +83,7 @@ namespace DasBlog.Web.Services
 			}
 			catch (Exception exception) when (exception is HttpRequestException or JsonException or InvalidOperationException or ArgumentException or OperationCanceledException or AtProtoException or OAuthException or CredentialException or IOException or UnauthorizedAccessException or CryptographicException)
 			{
-				logger.LogWarning(exception, "Unable to load Bluesky replies for {PostUri}", postUri);
+				ReportFailure("Unable to load Bluesky replies", exception);
 				var result = new BlueskyRepliesResult(postUrl, Array.Empty<BlueskyReply>(), true);
 				if (replyFilter != null)
 				{
@@ -93,8 +94,18 @@ namespace DasBlog.Web.Services
 			catch (Exception exception)
 			{
 				// Replies are optional and must not prevent the article from rendering.
-				logger.LogError(exception, "Unexpected error loading Bluesky replies for {PostUri}", postUri);
+				ReportFailure("Unexpected error loading Bluesky replies", exception);
 				return new BlueskyRepliesResult(postUrl, Array.Empty<BlueskyReply>(), true);
+			}
+		}
+
+		private void ReportFailure(string operation, Exception exception)
+		{
+			var key = "atproto-diagnostic:" + operation + ":" + AtprotoDiagnostics.Describe(exception);
+			if (!cache.TryGetValue(key, out _))
+			{
+				AtprotoDiagnostics.LogFailure(logger, operation, exception);
+				cache.Set(key, true, FailureCacheDuration);
 			}
 		}
 

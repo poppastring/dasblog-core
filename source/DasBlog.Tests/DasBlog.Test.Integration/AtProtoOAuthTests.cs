@@ -10,14 +10,20 @@ using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 using DasBlog.Services;
+using DasBlog.Services.ActivityLogs;
+using DasBlog.Services.AtProto;
 using DasBlog.Services.ConfigFile;
 using DasBlog.Services.FileManagement;
+using DasBlog.Web.Controllers;
 using DasBlog.Web.Services;
 using Duende.IdentityModel.OidcClient.DPoP;
 using idunno.AtProto.Authentication;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc.ViewFeatures;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
 using Moq;
@@ -61,7 +67,12 @@ namespace DasBlog.Test.Integration
 				Assert.Equal(clientKey.ToPublicJwk(), restartedStore.GetSigningKey().ToPublicJwk());
 				Assert.Equal("secret-refresh", restartedStore.Load().RefreshToken);
 				var settings = new Mock<IDasBlogSettings>();
-				settings.SetupGet(s => s.SiteConfiguration).Returns(new SiteConfig { Root = "https://example.com/" });
+				settings.SetupGet(s => s.SiteConfiguration).Returns(new SiteConfig { Root = "https://example.com/", Title = "Example", EnableBlueskyFeed = true });
+				settings.SetupGet(s => s.MetaTags).Returns(new MetaTags
+				{
+					BlueskyFeedUri = "at://did:plc:abcdefghijklmnopqrstuvwx/app.bsky.feed.generator/dasblog-example-com",
+					BlueskyFeedServiceDid = "did:web:example.com"
+				});
 				using var connection = new AtProtoConnection(settings.Object, restartedStore);
 				var session = await connection.ConnectAsync(CancellationToken.None);
 				Assert.Equal("did:plc:abcdefghijklmnopqrstuvwx", session.Did);
@@ -90,6 +101,28 @@ namespace DasBlog.Test.Integration
 				var blob = await repository.UploadImageAsync(session, new AtProtoImage([1, 2, 3], "image/png"), CancellationToken.None);
 				Assert.Equal("image/png", blob["mimeType"].GetValue<string>());
 				Assert.Equal(new byte[] { 1, 2, 3 }, handler.UploadedBytes);
+
+				handler.RejectNextWrite = true;
+				var publisher = new AtProtoFeedPublisher(settings.Object, connection, repository);
+				var failure = await Assert.ThrowsAsync<AtprotoRequestException>(() => publisher.PublishAsync(CancellationToken.None));
+				Assert.Equal(HttpStatusCode.BadRequest, failure.StatusCode);
+				Assert.Equal("create Bluesky feed", failure.Operation);
+				Assert.Equal("InvalidRequest", failure.ErrorCode);
+				Assert.DoesNotContain("secret-token", failure.Message);
+
+				handler.RejectNextWrite = true;
+				var log = new CaptureLogger<AtProtoController>();
+				var controller = new AtProtoController(connection, publisher, log)
+				{
+					TempData = new TempDataDictionary(new DefaultHttpContext(), Mock.Of<ITempDataProvider>())
+				};
+				await controller.PublishFeed(CancellationToken.None);
+				Assert.Contains("Could not publish", Assert.IsType<string>(controller.TempData["ErrorMessage"]));
+				var line = "2026-12-30 03:44:24.739 +00:00 [Error] DasBlog.Web.Controllers.AtProtoController: " + Assert.Single(log.Messages);
+				var (parsed, activity) = new EventLineParser().Parse(line);
+				Assert.True(parsed);
+				Assert.Contains("create Bluesky feed, HTTP 400, InvalidRequest", activity.HtmlMessage);
+				Assert.DoesNotContain("secret-token", activity.HtmlMessage);
 
 				var otherSettings = new Mock<IDasBlogSettings>();
 				otherSettings.SetupGet(s => s.SiteConfiguration).Returns(new SiteConfig { Root = "https://other.example/" });
@@ -133,12 +166,24 @@ namespace DasBlog.Test.Integration
 			return header + "." + payload + ".AA";
 		}
 
+		private sealed class CaptureLogger<T> : ILogger<T>
+		{
+			public List<string> Messages { get; } = new();
+			public IDisposable BeginScope<TState>(TState state) where TState : notnull => null;
+			public bool IsEnabled(LogLevel logLevel) => true;
+			public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception exception, Func<TState, Exception, string> formatter)
+			{
+				Messages.Add(formatter(state, exception));
+			}
+		}
+
 		private sealed class DpopPdsHandler : HttpMessageHandler
 		{
 			public bool SawDpop { get; private set; }
 			public bool ChallengeRetried { get; private set; }
 			public bool SawAppViewProxy { get; private set; }
 			public bool SawMutesProxy { get; private set; }
+			public bool RejectNextWrite { get; set; }
 			public JsonObject WrittenRecord { get; private set; }
 			public byte[] UploadedBytes { get; private set; }
 
@@ -179,6 +224,11 @@ namespace DasBlog.Test.Integration
 				{
 					UploadedBytes = await request.Content.ReadAsByteArrayAsync(cancellationToken);
 					return new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new JsonObject { ["blob"] = new JsonObject { ["$type"] = "blob", ["mimeType"] = "image/png", ["size"] = UploadedBytes.Length, ["ref"] = new JsonObject { ["$link"] = "test-cid" } } }) };
+				}
+				if (RejectNextWrite)
+				{
+					RejectNextWrite = false;
+					return new HttpResponseMessage(HttpStatusCode.BadRequest) { Content = JsonContent.Create(new { error = "InvalidRequest", message = "secret-token" }) };
 				}
 				var body = await request.Content.ReadFromJsonAsync<JsonObject>(cancellationToken);
 				WrittenRecord = body["record"].AsObject();

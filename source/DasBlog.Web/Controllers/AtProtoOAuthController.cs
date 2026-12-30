@@ -7,6 +7,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using AutoMapper;
 using DasBlog.Managers.Interfaces;
+using DasBlog.Services.AtProto;
 using DasBlog.Services.AtProto.Interfaces;
 using DasBlog.Services.ConfigFile;
 using DasBlog.Web.Services.Interfaces;
@@ -84,7 +85,7 @@ namespace DasBlog.Web.Controllers
 			catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
 			catch (Exception exception) when (exception is HttpRequestException or OAuthException or AtProtoException or JsonException or ArgumentException or FormatException or InvalidOperationException or IOException or UnauthorizedAccessException or CryptographicException or OperationCanceledException)
 			{
-				logger.LogWarning("Could not start Bluesky authorization or save the account handle ({ErrorType}).", exception.GetType().Name);
+				AtprotoDiagnostics.LogFailure(logger, "Could not start Bluesky authorization or save the account handle", exception);
 				TempData["ErrorMessage"] = "Could not start Bluesky authorization or save the handle. Check the handle and site URL, then try again; see the logs for details.";
 				return RedirectToAction("Settings", "Admin");
 			}
@@ -106,7 +107,7 @@ namespace DasBlog.Web.Controllers
 			catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
 			catch (Exception exception) when (exception is HttpRequestException or OAuthException or AtProtoException or JsonException or ArgumentException or FormatException or InvalidOperationException or IOException or UnauthorizedAccessException or CryptographicException or OperationCanceledException)
 			{
-				logger.LogWarning("Bluesky authorization did not complete ({ErrorType}).", exception.GetType().Name);
+				AtprotoDiagnostics.LogFailure(logger, "Bluesky authorization did not complete", exception);
 				TempData["ErrorMessage"] = "Bluesky authorization did not complete. Try connecting again and check the logs if it still fails.";
 				return RedirectToAction("Settings", "Admin");
 			}
@@ -151,7 +152,7 @@ namespace DasBlog.Web.Controllers
 			{
 				if (!siteConfigSaved) siteConfig.EnableStandardSitePublication = previousStandardSiteEnabled;
 				if (!metaTagsSaved) metaTags.StandardSitePublicationUri = previousPublicationUri;
-				logger.LogWarning("Bluesky connected, but Standard.site setup failed ({ErrorType}).", exception.GetType().Name);
+				AtprotoDiagnostics.LogFailure(logger, "Bluesky connected, but Standard.site setup failed", exception);
 				TempData["SuccessMessage"] = "Bluesky connected: " + did;
 				TempData["ErrorMessage"] = siteConfigSaved
 					? "Standard.site could not be set up. A future public-post save will retry; check the logs if it continues."
@@ -187,7 +188,7 @@ namespace DasBlog.Web.Controllers
 			catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
 			catch (Exception exception) when (exception is HttpRequestException or OAuthException or AtProtoException or LogoutException or CredentialException or JsonException or ArgumentException or FormatException or InvalidOperationException or IOException or UnauthorizedAccessException or CryptographicException or OperationCanceledException)
 			{
-				logger.LogWarning("Bluesky disconnect encountered an error ({ErrorType}).", exception.GetType().Name);
+				AtprotoDiagnostics.LogFailure(logger, "Bluesky disconnect failed", exception);
 				TempData["ErrorMessage"] = "Disconnect encountered an error. Check the logs and verify or revoke DasBlog access in your Bluesky account.";
 			}
 			return RedirectToAction("Settings", "Admin");

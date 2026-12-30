@@ -5,6 +5,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using DasBlog.Services.AtProto;
 using DasBlog.Web.Services;
 using idunno.AtProto;
 using idunno.AtProto.Authentication;
@@ -44,7 +45,7 @@ namespace DasBlog.Web.Controllers
 			}
 			catch (Exception exception) when (exception is HttpRequestException or OAuthException or AtProtoException or CredentialException or JsonException or ArgumentException or FormatException or InvalidOperationException or IOException or UnauthorizedAccessException or CryptographicException or OperationCanceledException)
 			{
-				logger.LogWarning("AT Protocol connection test failed ({ErrorType}).", exception.GetType().Name);
+				AtprotoDiagnostics.LogFailure(logger, "Bluesky connection test failed", exception);
 				TempData["ErrorMessage"] = "AT Protocol connection failed. Connect your Bluesky account again and check the logs.";
 			}
 			return RedirectToAction("Settings", "Admin");
@@ -65,7 +66,7 @@ namespace DasBlog.Web.Controllers
 			}
 			catch (Exception exception) when (exception is HttpRequestException or OAuthException or AtProtoException or CredentialException or JsonException or ArgumentException or FormatException or InvalidOperationException or IOException or UnauthorizedAccessException or CryptographicException or OperationCanceledException)
 			{
-				logger.LogWarning("Bluesky feed declaration failed ({ErrorType}).", exception.GetType().Name);
+				AtprotoDiagnostics.LogFailure(logger, "Bluesky feed publication failed", exception);
 				TempData["ErrorMessage"] = "Could not publish the Bluesky feed declaration. Check the saved feed and account settings and logs.";
 			}
 			return RedirectToAction("Settings", "Admin");
@@ -88,7 +89,7 @@ namespace DasBlog.Web.Controllers
 			}
 			catch (Exception exception) when (exception is HttpRequestException or OAuthException or AtProtoException or CredentialException or JsonException or ArgumentException or FormatException or InvalidOperationException or IOException or UnauthorizedAccessException or CryptographicException or OperationCanceledException)
 			{
-				logger.LogWarning("Bluesky feed deletion failed ({ErrorType}).", exception.GetType().Name);
+				AtprotoDiagnostics.LogFailure(logger, "Bluesky feed deletion failed", exception);
 				TempData["ErrorMessage"] = "Could not delete the Bluesky feed. Check the saved feed and account settings and logs; the feed may belong to a different service.";
 			}
 			return RedirectToAction("Settings", "Admin");

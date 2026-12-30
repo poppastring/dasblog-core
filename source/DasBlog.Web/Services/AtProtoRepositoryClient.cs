@@ -9,6 +9,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
+using DasBlog.Services.AtProto;
 using DasBlog.Services.ConfigFile;
 using idunno.AtProto;
 
@@ -39,7 +40,7 @@ namespace DasBlog.Web.Services
 				Content = JsonContent.Create(new { identifier, password = appPassword })
 			};
 			using var response = await client.SendAsync(request, cancellationToken);
-			response.EnsureSuccessStatusCode();
+			await EnsureSuccessAsync(response, "create session", cancellationToken);
 			using var body = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(cancellationToken), cancellationToken: cancellationToken);
 			var did = GetRequiredString(body.RootElement, "did");
 			var token = GetRequiredString(body.RootElement, "accessJwt");
@@ -67,16 +68,15 @@ namespace DasBlog.Web.Services
 			using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(session.Server, "/xrpc/com.atproto.repo.getRecord" + query));
 			if (session.Agent == null) request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", session.AccessToken);
 			using var response = await SendAsync(session, request, cancellationToken);
-			if (response.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.NotFound)
+			if (!response.IsSuccessStatusCode)
 			{
-				using var error = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(cancellationToken), cancellationToken: cancellationToken);
-				if (error.RootElement.ValueKind == JsonValueKind.Object && error.RootElement.TryGetProperty("error", out var code) &&
-					code.ValueKind == JsonValueKind.String && code.GetString() == "RecordNotFound")
+				var error = await ReadErrorCodeAsync(response, cancellationToken);
+				if (response.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.NotFound && error == "RecordNotFound")
 				{
 					return null;
 				}
+				throw new AtprotoRequestException(RecordOperation("read", collection), response.StatusCode, error);
 			}
-			response.EnsureSuccessStatusCode();
 			using var body = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(cancellationToken), cancellationToken: cancellationToken);
 			var uri = GetRequiredString(body.RootElement, "uri");
 			var cid = GetRequiredString(body.RootElement, "cid");
@@ -124,7 +124,7 @@ namespace DasBlog.Web.Services
 				{
 					throw new AtProtoOAuthPermissionException();
 				}
-				response.EnsureSuccessStatusCode();
+				await EnsureSuccessAsync(response, "read account filters", cancellationToken);
 				using var body = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(cancellationToken), cancellationToken: cancellationToken);
 				if (body.RootElement.ValueKind != JsonValueKind.Object || !body.RootElement.TryGetProperty(responseProperty, out var accounts) || accounts.ValueKind != JsonValueKind.Array)
 				{
@@ -178,7 +178,7 @@ namespace DasBlog.Web.Services
 			using var request = CreateRequest(session, create ? "com.atproto.repo.createRecord" : "com.atproto.repo.putRecord");
 			request.Content = JsonContent.Create(payload);
 			using var response = await SendAsync(session, request, cancellationToken);
-			response.EnsureSuccessStatusCode();
+			await EnsureSuccessAsync(response, RecordOperation(create ? "create" : "update", collection), cancellationToken);
 			using var body = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(cancellationToken), cancellationToken: cancellationToken);
 			var uri = GetRequiredString(body.RootElement, "uri");
 			var cid = GetRequiredString(body.RootElement, "cid");
@@ -197,7 +197,7 @@ namespace DasBlog.Web.Services
 			request.Content = new ByteArrayContent(image.Bytes);
 			request.Content.Headers.ContentType = new MediaTypeHeaderValue(image.ContentType);
 			using var response = await SendAsync(session, request, cancellationToken);
-			response.EnsureSuccessStatusCode();
+			await EnsureSuccessAsync(response, "upload image", cancellationToken);
 			using var body = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(cancellationToken), cancellationToken: cancellationToken);
 			if (!body.RootElement.TryGetProperty("blob", out var blob) || blob.ValueKind != JsonValueKind.Object ||
 				GetRequiredString(blob, "$type") != "blob" || GetRequiredString(blob, "mimeType") != image.ContentType ||
@@ -220,7 +220,44 @@ namespace DasBlog.Web.Services
 			}
 			request.Content = JsonContent.Create(payload);
 			using var response = await SendAsync(session, request, cancellationToken);
-			response.EnsureSuccessStatusCode();
+			await EnsureSuccessAsync(response, RecordOperation("delete", collection), cancellationToken);
+		}
+
+		private static string RecordOperation(string operation, string collection) => operation + " " + (collection switch
+		{
+			"app.bsky.feed.post" => "Bluesky post",
+			"app.bsky.feed.generator" => "Bluesky feed",
+			"site.standard.publication" => "Standard.site publication",
+			"site.standard.document" => "Standard.site document",
+			_ => "record"
+		});
+
+		private static async Task EnsureSuccessAsync(HttpResponseMessage response, string operation, CancellationToken cancellationToken)
+		{
+			if (!response.IsSuccessStatusCode)
+			{
+				throw new AtprotoRequestException(operation, response.StatusCode, await ReadErrorCodeAsync(response, cancellationToken));
+			}
+		}
+
+		private static async Task<string> ReadErrorCodeAsync(HttpResponseMessage response, CancellationToken cancellationToken)
+		{
+			try
+			{
+				using var error = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(cancellationToken), cancellationToken: cancellationToken);
+				if (error.RootElement.ValueKind != JsonValueKind.Object || !error.RootElement.TryGetProperty("error", out var code) || code.ValueKind != JsonValueKind.String)
+				{
+					return null;
+				}
+				var value = code.GetString();
+				return value is "RecordNotFound" or "RecordAlreadyExists" or "InvalidRequest" or "InvalidRecord" or "InvalidRecordKey" or
+					"InvalidToken" or "ExpiredToken" or "AuthRequired" or "AuthenticationRequired" or "InsufficientScope" or
+					"InvalidSwap" or "RateLimitExceeded" or "UpstreamFailure" or "InternalServerError" ? value : null;
+			}
+			catch (JsonException)
+			{
+				return null;
+			}
 		}
 
 		private static HttpRequestMessage CreateRequest(AtProtoSession session, string method)

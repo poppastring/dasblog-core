@@ -17,6 +17,7 @@ namespace DasBlog.Services.AtProto
 	public sealed class AtprotoPublicationQueue : IAtprotoPublicationQueue
 	{
 		private readonly object gate = new();
+		private readonly HashSet<string> reportedUnreadable = new();
 		private readonly ILogger<AtprotoPublicationQueue> logger;
 		private readonly IAtomicFileWriter writer;
 		private readonly string folder;
@@ -41,7 +42,12 @@ namespace DasBlog.Services.AtProto
 		{
 			lock (gate)
 			{
-				if (!Directory.Exists(folder)) return Array.Empty<AtprotoPublicationJob>();
+				if (!Directory.Exists(folder))
+				{
+					reportedUnreadable.Clear();
+					return Array.Empty<AtprotoPublicationJob>();
+				}
+				reportedUnreadable.RemoveWhere(file => !File.Exists(file));
 				var jobs = new List<AtprotoPublicationJob>();
 				foreach (var file in Directory.EnumerateFiles(folder, "*.json"))
 				{
@@ -50,9 +56,14 @@ namespace DasBlog.Services.AtProto
 						var job = JsonSerializer.Deserialize<AtprotoPublicationJob>(File.ReadAllText(file));
 						if (job == null || string.IsNullOrWhiteSpace(job.EntryId) || PathFor(job.EntryId) != file)
 							throw new InvalidDataException("Invalid publication job.");
+						reportedUnreadable.Remove(file);
 						if (job.DueUtc <= DateTimeOffset.UtcNow) jobs.Add(job);
 					}
-					catch (Exception ex) { logger.LogError(ex, "Cannot read ATProto publication job {File}; it was retained.", file); }
+					catch (Exception ex)
+					{
+						if (reportedUnreadable.Add(file))
+							AtprotoDiagnostics.LogFailure(logger, "Cannot read an AT Protocol publication job; it was retained", ex);
+					}
 				}
 				return jobs.OrderBy(j => j.DueUtc).ToArray();
 			}

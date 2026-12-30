@@ -139,8 +139,10 @@ namespace DasBlog.Test.Integration
 					await worker.StopAsync(CancellationToken.None);
 				}
 
-				Assert.Contains(workerLog.Entries, item => item.Level == LogLevel.Error && item.Exception is HttpRequestException &&
-					item.Message.Contains($"entry {PostId} on attempt 1; retrying", StringComparison.Ordinal));
+				var failedOperation = failingCollection == "site.standard.document" ? "create Standard.site document" : "create Bluesky post";
+				Assert.Contains(workerLog.Entries, item => item.Level == LogLevel.Error && item.Exception == null &&
+					item.Message.Contains($"AT Protocol publication failed for entry {PostId}; retrying", StringComparison.Ordinal) &&
+					item.Message.Contains(failedOperation + ", HTTP 503", StringComparison.Ordinal));
 				var messages = logs.PublicationMessages.ToArray();
 				var startMessage = $"Starting ATProto publication for entry {PostId} (delete: False).";
 				var secondStart = Array.FindIndex(messages, 1, message => message == startMessage);
@@ -704,7 +706,7 @@ namespace DasBlog.Test.Integration
 					Assert.Equal(newtelligence.DasBlog.Runtime.EntrySaveState.Updated, data.SaveEntry(published));
 					fakePds.FailNextWriteCollection = "site.standard.document";
 					errors.PublicationMessages.Clear();
-					await Assert.ThrowsAsync<HttpRequestException>(() => processor.ProcessAsync(PostId, false, CancellationToken.None));
+					await Assert.ThrowsAsync<AtprotoRequestException>(() => processor.ProcessAsync(PostId, false, CancellationToken.None));
 					Assert.Contains($"Bluesky announcement written for entry {PostId}.", errors.PublicationMessages);
 					Assert.Contains($"Publishing Standard.site document for entry {PostId}.", errors.PublicationMessages);
 					Assert.DoesNotContain($"Standard.site document written for entry {PostId}.", errors.PublicationMessages);
