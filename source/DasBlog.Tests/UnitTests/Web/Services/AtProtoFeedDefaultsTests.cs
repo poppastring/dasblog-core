@@ -57,9 +57,28 @@ namespace DasBlog.Tests.UnitTests.Web.Services
 		}
 
 		[Fact]
+		public void GetFeedName_TitleExceedsBlueskyLimit_TruncatesAt24Graphemes()
+		{
+			Assert.Equal("Mark Downie - PoppaStrin", AtProtoFeedDefaults.GetFeedName("Mark Downie - PoppaString"));
+			Assert.Equal(new string('a', 23) + "e\u0301", AtProtoFeedDefaults.GetFeedName(new string('a', 23) + "e\u0301x"));
+		}
+
+		[Fact]
+		public void GetFeedName_OversizedGrapheme_DoesNotExceedUtf8Limit()
+		{
+			Assert.Equal("Blog", AtProtoFeedDefaults.GetFeedName("Blog" + "e" + new string('\u0301', 120)));
+		}
+
+		[Fact]
 		public void GetFeedDescription_UsesTrimmedSiteDescription()
 		{
 			Assert.Equal("Recent posts", AtProtoFeedDefaults.GetFeedDescription(" Recent posts "));
+		}
+
+		[Fact]
+		public void GetFeedDescription_OversizedGrapheme_DoesNotExceedUtf8Limit()
+		{
+			Assert.Equal("Blog", AtProtoFeedDefaults.GetFeedDescription("Blog" + "e" + new string('\u0301', 1500)));
 		}
 	}
 }
