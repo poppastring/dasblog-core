@@ -759,7 +759,7 @@ namespace DasBlog.Test.Integration
 					fakePds.AccountDid = "did:plc:abcdefghijklmnopqrstuvwx";
 					var originalSiteTitle = settings.SiteConfiguration.Title;
 					var originalSiteDescription = settings.SiteConfiguration.Description;
-					settings.SiteConfiguration.Title = "Site title default";
+					settings.SiteConfiguration.Title = "Mark Downie - PoppaString";
 					settings.SiteConfiguration.Description = "Site description default";
 					configuration.Providers.Last().Set("EnableBlueskyFeed", "true");
 					configuration.Providers.Last().Set("BlueskyFeedUri", $"at://{fakePds.AccountDid}/app.bsky.feed.generator/blog");
@@ -770,7 +770,7 @@ namespace DasBlog.Test.Integration
 					var feedPublisher = server.Services.GetRequiredService<AtProtoFeedPublisher>();
 					Assert.Equal(settings.MetaTags.BlueskyFeedUri, await feedPublisher.PublishAsync(CancellationToken.None));
 					var feed = fakePds.GetValue("app.bsky.feed.generator", "blog");
-					Assert.Equal("Site title default", feed["displayName"].GetValue<string>());
+					Assert.Equal("Mark Downie - PoppaStrin", feed["displayName"].GetValue<string>());
 					Assert.Equal("Site description default", feed["description"].GetValue<string>());
 					Assert.Equal("did:web:feeds.example.com", feed["did"].GetValue<string>());
 					var feedCreatedAt = feed["createdAt"].GetValue<string>();

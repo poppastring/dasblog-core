@@ -144,7 +144,7 @@ namespace DasBlog.Web.Services
 			}
 		}
 
-		private static string Truncate(string value, int maxGraphemes, int maxBytes)
+		internal static string Truncate(string value, int maxGraphemes, int maxBytes)
 		{
 			if (maxGraphemes <= 0 || maxBytes <= 0)
 			{

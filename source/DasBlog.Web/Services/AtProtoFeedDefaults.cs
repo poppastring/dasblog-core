@@ -51,19 +51,11 @@ namespace DasBlog.Web.Services
 			return true;
 		}
 
-		public static string GetFeedName(string siteTitle) => LimitTextElements(siteTitle?.Trim(), 64);
+		public static string GetFeedName(string siteTitle) => LimitTextElements(siteTitle?.Trim(), 24, 240);
 
-		public static string GetFeedDescription(string siteDescription) => LimitTextElements(siteDescription?.Trim(), 300);
+		public static string GetFeedDescription(string siteDescription) => LimitTextElements(siteDescription?.Trim(), 300, 3000);
 
-		private static string LimitTextElements(string value, int maximum)
-		{
-			if (string.IsNullOrEmpty(value))
-			{
-				return value;
-			}
-
-			var textElements = StringInfo.ParseCombiningCharacters(value);
-			return textElements.Length <= maximum ? value : value[..textElements[maximum]];
-		}
+		private static string LimitTextElements(string value, int maxGraphemes, int maxBytes) =>
+			value == null ? null : AtProtoRecordFactory.Truncate(value, maxGraphemes, maxBytes);
 	}
 }
